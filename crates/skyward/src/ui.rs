@@ -10,7 +10,6 @@ use crate::pty;
 use crate::readings::{Reading, Readings};
 use crate::secure;
 use crate::settings;
-use crate::systems;
 use crate::updates;
 use crate::wipe::{self, Eraser, Step};
 use crate::wlan;
@@ -30,7 +29,6 @@ use skyward_net::http::Servers;
 use skyward_net::wlan::{Power as WlanPower, Stage as Joining, Wlan};
 use skyward_sys::sleep::{Sleeper, Slept};
 use skyward_sys::uevent;
-use skyward_systems::Who;
 use skyward_ui::app::{
     App, Asked, BackupAt, BackupEnd, BackupEntry, BackupRefusal, ClashChoice, Data, Effect, EraseStop, FileKind, FileOp, FileRow, FileTask,
     FsAction, FsRow, Held, ItemEnd, ItemState, JobEnd, Keys, MountFailure, Part, PartKind, PartStop, Place, RenameRefused, Screen, Shot,
@@ -999,9 +997,6 @@ fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
     let set = || -> Result<skyward_vab::BootSlots> {
         let state = skyward_vab::snapshot_state()?;
         ensure!(state == skyward_vab::SnapshotState::None, "an update is in flight ({state:?}), and it set the slot it needs");
-        // The second system starts only from the slot its boot set was put
-        // in, and the installed system's goes back there first.
-        skyward_systems::install::ensure_installed()?;
         let (binder, hardware) = (skyward_binder::driver::Binder::open()?, skyward_binder::driver::Binder::hardware()?);
         let control = skyward_vab::boot::BootControl::open(&binder, &hardware)?;
         control.set_active(slot)?;
@@ -1188,13 +1183,6 @@ struct Pages<'a> {
     /// the kernel took up again as the snapshots were mapped, or one started
     /// on the update page.
     merger: Option<merge::Merger>,
-    /// The second system's work, on a phone that can hold one.
-    systems_worker: Option<systems::Worker>,
-    /// A switch the system asked for, under way; then the phone starts the
-    /// system switched to.
-    switch_asked: bool,
-    /// A switch went through and the phone is restarting into the system.
-    switched: bool,
     /// The DNS servers the network joined gave, for looking names up.
     servers: Servers,
     /// The WLAN, on a phone whose driver the recovery brings up.
@@ -1267,9 +1255,7 @@ impl<'a> Pages<'a> {
             | Work::WipeAb { .. }
             | Work::Sideload { .. }
             | Work::Rescue
-            | Work::UnshareBlocks
-            | Work::SwitchSystem { .. }
-            | Work::SystemStopped => start,
+            | Work::UnshareBlocks => start,
         };
         let mut app = App::new(first, w, h, cfg.display.density as f32 / 160.0);
         app.set_screen_corners(cfg.display.corner_radius as f32);
@@ -1349,30 +1335,6 @@ impl<'a> Pages<'a> {
         let by_name = Path::new(skyward_block::BY_NAME);
         let both = |base: &str| -> Result<bool> { Ok(by_name.join(format!("{base}_a")).try_exists()? && by_name.join(format!("{base}_b")).try_exists()?) };
         app.state.recovery_partitions = by_name.join("recovery").try_exists()? || both("recovery")?;
-        app.state.dual_boot = app.state.recovery_partitions && both("boot")? && both("init_boot")?;
-        // The second system's work; the systems are read at once, for the home
-        // page to name the one that starts, once a switch cut off before is
-        // finished.
-        let systems_worker = match app.state.dual_boot {
-            true => Some(systems::Worker::start(cfg.device.os_version_prop.clone())?),
-            false => None,
-        };
-        // fastbootd may write the boot partitions, which the installed system's
-        // boot set goes back into first, and finds /metadata as it was; why the
-        // boot set could not go back is shown, and fastboot goes on, as the way
-        // left to repair the phone.
-        if fastboot && app.state.dual_boot {
-            let metadata = Path::new("/metadata");
-            let mounted = mount::is_mount_point(metadata)?;
-            let put_back = skyward_systems::install::ensure_installed();
-            if !mounted && mount::is_mount_point(metadata)? {
-                mount::umount(metadata)?;
-            }
-            if let Err(e) = put_back {
-                skyward_sys::kmsg(&format!("the installed system's boot set did not go back before fastboot: {e:#}"))?;
-                app.report(&format!("{e:#}"), monotonic_ms());
-            }
-        }
         Ok(Pages {
             cfg,
             programs,
@@ -1422,9 +1384,6 @@ impl<'a> Pages<'a> {
             relabeler: None,
             backuper: None,
             merger: None,
-            systems_worker,
-            switch_asked: false,
-            switched: false,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
             wlan_on,
@@ -1495,37 +1454,7 @@ impl<'a> Pages<'a> {
                 self.app.part_work_started(PartKind::Unshare, true);
                 self.part_worker = Some(partwork::Worker::start(partwork::Task::Unshare { slot })?);
             }
-            // The installed system is asked for by a word, and the second by
-            // its id.
-            Work::SwitchSystem { to } => match self.systems_worker.as_mut() {
-                Some(worker) => {
-                    self.app.switch_asked(if to == "installed" { Who::Installed } else { Who::Other });
-                    worker.send(systems::Task::SwitchNamed(to.clone()));
-                    self.switch_asked = true;
-                }
-                // A phone that cannot hold a second system has none to switch
-                // to, and the request is done with.
-                None => {
-                    skyward_sys::kmsg(&format!("asked to switch to the system {to:?}, which this phone cannot hold"))?;
-                    bcb::clear(&self.misc)?;
-                    self.kept = false;
-                }
-            },
-            // The second system's start stopped and brought the recovery up to
-            // say why; it still starts next, unless the user switches.
-            Work::SystemStopped => {
-                let why = self.request.reason.clone().unwrap_or_default();
-                skyward_sys::kmsg(&format!("the second system's start stopped: {why}"))?;
-                if self.app.state.dual_boot {
-                    self.app.system_stopped(why);
-                }
-            }
             Work::Menu | Work::Exit | Work::Fastboot | Work::PromptWipeData | Work::Unsupported(_) => {}
-        }
-        // A switch asked for finishes one cut off before itself; fastboot leaves
-        // /metadata to fastbootd until the recovery's pages come up.
-        if let (Some(worker), false, false) = (self.systems_worker.as_mut(), self.switch_asked, self.fastboot) {
-            worker.send(systems::Task::Resume);
         }
         // The port came up with adb alone; at rest it offers file transfer
         // beside it.
@@ -1619,7 +1548,6 @@ impl<'a> Pages<'a> {
         self.parts_told(now)?;
         self.backup_told(now);
         self.merge_told(now)?;
-        self.systems_told(now)?;
         self.wlan_told()?;
         self.keep_settings(now)?;
         self.skyward_told(now)?;
@@ -1825,9 +1753,6 @@ impl<'a> Pages<'a> {
         if let Some(u) = &self.skyward_updater {
             fds.push(u.fd());
         }
-        if let Some(s) = &self.systems_worker {
-            fds.push(s.fd());
-        }
         fds.push(self.readings.fd());
         wait(&fds, timeout)
     }
@@ -1838,7 +1763,6 @@ impl<'a> Pages<'a> {
     /// being joined, the battery read after a uevent, or a computer on the
     /// USB port, whose adb and file transfer stay up.
     fn may_sleep(&self) -> Result<bool> {
-        let systems_busy = self.systems_worker.as_ref().is_some_and(systems::Worker::busy);
         let busy = self.installer.is_some()
             || self.eraser.is_some()
             || self.worker.is_some()
@@ -1848,8 +1772,7 @@ impl<'a> Pages<'a> {
             || self.decryptor.is_some()
             || self.part_worker.is_some()
             || self.skyward_checker.is_some()
-            || self.skyward_updater.is_some()
-            || systems_busy;
+            || self.skyward_updater.is_some();
         let joining = self.app.state.wlan.as_ref().and_then(|w| w.joined.as_ref()).is_some_and(|j| matches!(j.stage, Joining::Joining | Joining::Addressing));
         let running = match &self.shell {
             Some(sh) => !sh.waiting()?,
@@ -1896,10 +1819,6 @@ impl Pages<'_> {
             let installed = matches!(ev, Told::Finished(Outcome::Installed { .. } | Outcome::Ran { .. }));
             let wipe_after = matches!(ev, Told::Finished(Outcome::Installed { wipe: true, .. }));
             let script_cache = matches!(ev, Told::Finished(Outcome::Ran { wipe_cache: true, .. }));
-            // A second system installed is read for the pages to show.
-            if matches!(ev, Told::Done(Outcome::SystemInstalled { .. }) | Told::Finished(Outcome::SystemInstalled { .. })) {
-                self.systems_worker.as_mut().context("a second system went in on a phone that cannot hold one")?.send(systems::Task::Read);
-            }
             eprintln!("install {ev:?}");
             match &ev {
                 // Rescue's own erasing tells rescue how it went once it
@@ -2181,49 +2100,6 @@ impl Pages<'_> {
         Ok(())
     }
 
-    /// What the work on the two systems told.
-    fn systems_told(&mut self, now: u64) -> Result<()> {
-        let Some(worker) = &mut self.systems_worker else { return Ok(()) };
-        for ev in worker.events() {
-            let lang = self.app.state.lang;
-            match ev {
-                systems::Event::Resumed(to) => {
-                    skyward_sys::kmsg(&format!("a switch cut off before is finished, and the {to:?} system starts next"))?;
-                    self.app.report(skyward_ui::fmt::switch_resumed(lang), now);
-                }
-                systems::Event::NotResumed(why) => {
-                    skyward_sys::kmsg(&format!("a switch cut off before is not finished: {why}"))?;
-                    self.app.report(&skyward_ui::fmt::switch_unfinished(lang, &why), now);
-                }
-                systems::Event::Switched(to) => {
-                    skyward_sys::kmsg(&format!("the {to:?} system starts next"))?;
-                    // A switch the system asked for is done with.
-                    if self.switch_asked {
-                        self.done_with_request()?;
-                    }
-                    self.switch_asked = false;
-                    self.switched = true;
-                    power(Target::System)?;
-                }
-                systems::Event::Failed(why) => {
-                    skyward_sys::kmsg(&format!("work on the systems failed: {why}"))?;
-                    if self.switch_asked {
-                        self.done_with_request()?;
-                    }
-                    self.switch_asked = false;
-                    self.app.systems_work_failed(&why, now);
-                }
-                // The page stays as it is while the phone restarts.
-                systems::Event::Read(read) => {
-                    if !self.switched {
-                        self.app.set_systems(read);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     /// What the WLAN told; its page scans again now and then while it
     /// shows, as the stock settings do.
     fn wlan_told(&mut self) -> Result<()> {
@@ -2253,8 +2129,7 @@ impl Pages<'_> {
             || self.merger.is_some()
             || self.eraser.is_some()
             || self.backuper.is_some()
-            || self.part_worker.is_some()
-            || self.systems_worker.as_ref().is_some_and(systems::Worker::busy);
+            || self.part_worker.is_some();
         if !metadata_busy
             && let Some(due) = self.keeper.due(self.app.settings(), now)
         {
@@ -2537,26 +2412,6 @@ impl Pages<'_> {
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
             Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
             Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
-            Effect::ReadSystems => self.systems()?.send(systems::Task::Read),
-            // An install still under way may yet write the boot
-            // partitions; a switch waits for it.
-            Effect::SwitchSystem(to) => {
-                if self.installer.is_some() {
-                    self.app.systems_work_failed(self.app.state.lang.pick(INSTALL_UNFINISHED), now);
-                } else {
-                    skyward_sys::kmsg(&format!("switching to the {to:?} system, as the systems page asked"))?;
-                    self.systems()?.send(systems::Task::Switch(to));
-                }
-            }
-            Effect::RemoveSystem => {
-                if self.installer.is_some() {
-                    self.app.systems_work_failed(self.app.state.lang.pick(INSTALL_UNFINISHED), now);
-                } else {
-                    skyward_sys::kmsg("removing the second system, as the systems page asked")?;
-                    self.systems()?.send(systems::Task::Remove);
-                }
-            }
-            Effect::InstallSystem { size } => self.installer.as_ref().context("no installer holds a system")?.install_system(size),
             // The decrypt page shows meanwhile that the work is
             // under way, and takes nothing more until it is done.
             Effect::OpenData => {
@@ -2700,12 +2555,6 @@ impl Pages<'_> {
             Effect::FileTransfer(on) => self.file_transfer(on, now)?,
         }
         Ok(Vec::new())
-    }
-
-    /// The second system's work, which only a phone that can hold a second
-    /// system has.
-    fn systems(&mut self) -> Result<&mut systems::Worker> {
-        self.systems_worker.as_mut().context("this phone holds no second system")
     }
 
     /// Whether an install may start: none runs, and file transfer has let
@@ -2959,9 +2808,6 @@ impl Pages<'_> {
         read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
         self.fastboot = false;
         self.app.enter_recovery();
-        if let Some(w) = self.systems_worker.as_mut() {
-            w.send(systems::Task::Resume);
-        }
         Ok(())
     }
 

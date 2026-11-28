@@ -92,16 +92,6 @@ impl App {
             Screen::Mount => self.state.mount_failure = None,
             // A slot picked and not switched to is put down.
             Screen::Slot => self.state.next_slot = None,
-            // So is a system; the page stays while the boot partitions are
-            // being written, which nothing may cut short.
-            Screen::Systems => {
-                if self.state.systems_work.is_some() {
-                    self.say(l.pick(["正在写入，请等待写入完成", "正在寫入，請等待寫入完成", "Writing. Wait for it to finish"]), now);
-                    return fx;
-                }
-                self.state.system_pick = None;
-                self.state.asking_delete = false;
-            }
             Screen::Files => {
                 if let Some(up) = self.state.files.up() {
                     return vec![Effect::ReadDir(up)];
@@ -223,10 +213,6 @@ impl App {
                     self.say(l.pick(["正在刷入，请等待刷入完成", "正在刷入，請等待刷入完成", "Flashing. Wait for it to finish"]), now);
                     return fx;
                 }
-                Install::Systeming { .. } => {
-                    self.say(l.pick(["正在安装，请等待安装完成", "正在安裝，請等待安裝完成", "Installing. Wait for it to finish"]), now);
-                    return fx;
-                }
                 Install::Opening => {
                     self.say(l.pick(DATA_OPENING), now);
                     return fx;
@@ -239,7 +225,6 @@ impl App {
                 | Install::Locked(_)
                 | Install::Waiting
                 | Install::Choosing(_)
-                | Install::SystemChoosing(_)
                 | Install::Confirming { .. }
                 | Install::ConfirmingScript => {
                     self.state.install = Install::Ending;
@@ -287,7 +272,6 @@ impl App {
             Screen::Mount => vec![Effect::ReadMounts],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
             Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
-            Screen::Systems => vec![Effect::ReadSystems],
             Screen::Restore => vec![self.find_backups()],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],

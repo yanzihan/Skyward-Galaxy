@@ -326,9 +326,6 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
     // the data partition's archive headers.
     let mut needed = 0;
     if boot {
-        // The boot partitions are backed up as the installed system's,
-        // whose boot set goes back into them first.
-        skyward_systems::install::ensure_installed()?;
         for name in BOOT {
             let device = partition(&skyward_vab::partition_name(name, slot)?);
             if device.exists() {
@@ -513,12 +510,6 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     }
     if system {
         (t.detach)().context("take the slot's partitions off before writing over them")?;
-    }
-    // The boot partitions are restored as the installed system's, whose
-    // boot set goes back into them first, so that the second system's is
-    // not left kept as being there.
-    if items.iter().any(|i| i.part == Part::Boot) {
-        skyward_systems::install::ensure_installed()?;
     }
     // Once anything is written, the restore goes on to its end.
     let go_on = AtomicBool::new(false);

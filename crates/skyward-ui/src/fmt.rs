@@ -1117,35 +1117,6 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize
         Refusal::Panicked => l
             .pick(["暂无法安装该更新，请重启到系统后重试。", "暫時無法安裝這個更新，請重新啟動到系統後重試。", "This update can't be installed now. Reboot to the system, then try again."])
             .into(),
-        Refusal::SystemAsked => l
-            .pick([
-                "系统请求安装的是另一个系统，只能在本机上手动安装。",
-                "系統要求安裝的是另一個系統，只能在本機上手動安裝。",
-                "The system asked for another system to be installed, which only goes in by hand on this phone.",
-            ])
-            .into(),
-        Refusal::DataClosed => l
-            .pick([
-                "另一个系统将安装在 data 分区中，请先完成「解密」。",
-                "另一個系統將安裝在 data 分割區中，請先完成「解密」。",
-                "The other system goes into the data partition. Decrypt it first.",
-            ])
-            .into(),
-        Refusal::SystemInstalled(name) => tr!(
-            l,
-            "已安装 {name}，请先在「双系统」中删除后重试。",
-            "已安裝 {name}，請先在「雙系統」中刪除後重試。",
-            "{name} is installed already. Remove it in Dual boot, then try again."
-        ),
-        Refusal::NoRoom { least, room } => {
-            let (least, room) = (bytes(*least), bytes(*room));
-            tr!(
-                l,
-                "该系统至少需要 {least}，data 分区仅剩 {room} 可用。",
-                "這個系統至少需要 {least}，data 分割區僅剩 {room} 可用。",
-                "This system needs at least {least}, and the data partition has {room} to spare."
-            )
-        }
         Refusal::NotBrick(_) | Refusal::NoSerial => unreachable!("only a request to erase partitions is refused as {r:?}"),
     }
 }

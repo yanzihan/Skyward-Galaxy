@@ -66,19 +66,12 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build the recovery service for the phone
         run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward
-      # It runs as a second system's first program, before any library is
-      # there to load.
-      - name: Build the second system's first program, static
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo ndk -t arm64-v8a --platform 30 build --locked --release -p skyward-system-init --target-dir target/system-init
       - name: Build the packer
         run: cargo build --locked --release -p skyward-pack
       - name: Gather them
         run: |
           mkdir tools
           cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
-          cp target/system-init/aarch64-linux-android/release/system-init tools/
       - uses: actions/upload-artifact@v7
         with:
           name: tools
@@ -198,7 +191,7 @@ jobs:
             args+=(--add-file "$file=${file#extras/}")
           done < <(find extras -type f -print0)
           mkdir out
-          tools/skyward-pack recovery --stock stock/recovery.img --binary tools/skyward --system-init tools/system-init \
+          tools/skyward-pack recovery --stock stock/recovery.img --binary tools/skyward \
             --config "devices/$DEVICE.toml" --font resources/fonts/MiSansVF.ttf --mono resources/fonts/KirkMono-Regular.ttf \
             --mono-license resources/fonts/KirkMono-OFL.txt --third-party --no-mtp "${args[@]}" --out "out/$name.img"
           echo "name=$name" >> "$GITHUB_OUTPUT"
