@@ -115,7 +115,10 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
             FsAction::Repair => (["滑动以修复", "滑動以修復", "Slide to repair"], true),
             FsAction::Remake(_) => (["滑动以更换", "滑動以更換", "Slide to change"], true),
         },
-        Confirm::Reboot => (["滑动以重启", "滑動以重新啟動", "Slide to reboot"], false),
+        // The ways out of the recovery swipe red, as the pages that lose
+        // what the phone holds do; coming back to the system, or resting,
+        // does not.
+        Confirm::Reboot => (["滑动以重启", "滑動以重新啟動", "Slide to reboot"], matches!(TARGETS[s.reboot], Target::Recovery | Target::Bootloader)),
         Confirm::Wipe => (["滑动以清除", "滑動以清除", "Slide to wipe"], true),
         Confirm::Flash => (["滑动以刷入", "滑動以刷入", "Slide to flash"], true),
         Confirm::Backup => (["滑动以备份", "滑動以備份", "Slide to back up"], false),
@@ -135,13 +138,18 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
 pub const HOME_TITLE: &str = "Skyward-Galaxy";
 pub const SEARCH_HINT: Text = ["搜索功能与分区", "搜尋功能與分割區", "Search features and partitions"];
 
-const REBOOT_TARGETS: [(Text, Option<Text>); 6] = [
+const REBOOT_TARGETS: [(Text, Option<Text>); 4] = [
     (["系统", "系統", "System"], None),
     (["恢复模式", "復原模式", "Recovery"], None),
-    (["Fastboot"; 3], Some(["用户空间 fastbootd", "使用者空間 fastbootd", "Userspace fastbootd"])),
     (["下载模式（Odin）", "下載模式（Odin）", "Download mode (Odin)"], None),
-    (["EDL"; 3], Some(["高通紧急下载模式", "高通緊急下載模式", "Qualcomm emergency download"])),
     (["关机", "關機", "Power off"], None),
+];
+
+/// What to know about the cable once Odin's mode is up.
+const ODIN_NOTE: Text = [
+    "进入下载模式后，如果电脑认不到设备，把 USB 线拔掉重插一次即可。",
+    "進入下載模式後，如果電腦認不到裝置，把 USB 線拔掉重插一次即可。",
+    "Once in download mode, unplug the USB cable and plug it back in if the computer does not see the phone.",
 ];
 
 /// What pages are called both on the rows that open them and in their own
@@ -774,7 +782,9 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let (label, danger) = confirm_label(Confirm::Reboot, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Reboot) });
-    Frame::new(t, c, out, l.pick(REBOOT), top)
+    // Odin's mode answers to the keys alone, so the page says how.
+    let note_y = widgets::footnote(&mut c, t, f, track.y + track.h + t.m.dp(20.0), l.pick(ODIN_NOTE));
+    Frame::new(t, fit(c, t, note_y), out, l.pick(REBOOT), top)
 }
 
 /// Installing, opened from the home page: the system on the phone now, and

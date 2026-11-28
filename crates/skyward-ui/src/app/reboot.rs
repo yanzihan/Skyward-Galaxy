@@ -14,7 +14,13 @@ pub enum Target {
     PowerOff,
 }
 
-pub const TARGETS: [Target; 6] = [Target::System, Target::Recovery, Target::Fastboot, Target::Bootloader, Target::Edl, Target::PowerOff];
+/// The ways the page offers, in its order. Samsung's phones run no
+/// fastbootd and keep EDL to the factory, so neither is offered: a target
+/// that does nothing is worse than no target at all. The bootloader is
+/// offered under Samsung's own name for it, "download", which lands in
+/// Odin's mode; the cable has to be put back in once it has, as the port
+/// left over from the recovery is not taken up again.
+pub const TARGETS: [Target; 4] = [Target::System, Target::Recovery, Target::Bootloader, Target::PowerOff];
 
 /// Where the fastboot page goes, in the order it lists them: the volume
 /// keys move between them and the power key takes one.
@@ -73,14 +79,15 @@ mod tests {
     fn swiping_the_knob_reboots_to_the_chosen_target() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Reboot, W, H, PPD);
-        tap(&mut app, &f, &i, Action::RebootTarget(3));
+        let recovery = TARGETS.iter().position(|t| *t == Target::Recovery).unwrap();
+        tap(&mut app, &f, &i, Action::RebootTarget(recovery));
         let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Confirm(Confirm::Reboot)).unwrap().rect;
         let y = track.centre().1;
         app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 0);
         app.touch(Touch::Move(track.x + track.w / 2.0, y), &f, 0);
         app.touch(Touch::Move(track.x + track.w, y), &f, 0);
         let fx = app.touch(Touch::Up, &f, 0);
-        assert_eq!(fx, vec![Effect::Reboot(Target::Bootloader)]);
+        assert_eq!(fx, vec![Effect::Reboot(Target::Recovery)]);
         assert_eq!(app.state.confirm, 0.0, "the knob springs back");
     }
 
@@ -96,13 +103,14 @@ mod tests {
     }
 
     #[test]
-    fn fastboot_is_chosen_and_restarted_to_like_any_target() {
+    fn the_page_offers_the_ways_a_samsung_phone_can_go() {
+        // No fastbootd and no EDL: Samsung's phones have neither.
+        assert_eq!(TARGETS, [Target::System, Target::Recovery, Target::Bootloader, Target::PowerOff]);
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Reboot, W, H, PPD);
-        let fastboot = TARGETS.iter().position(|t| *t == Target::Fastboot).unwrap();
-        tap(&mut app, &f, &i, Action::RebootTarget(fastboot));
-        assert_eq!(app.state.reboot, fastboot);
-        assert_eq!(swipe(&mut app, &f, &i, Confirm::Reboot), vec![Effect::Reboot(Target::Fastboot)]);
+        tap(&mut app, &f, &i, Action::RebootTarget(2));
+        assert_eq!(app.state.reboot, 2);
+        assert_eq!(swipe(&mut app, &f, &i, Confirm::Reboot), vec![Effect::Reboot(Target::Bootloader)]);
     }
 
     #[test]
