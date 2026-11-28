@@ -28,6 +28,9 @@ corner_radius = 60
 # 跟不上画面。set_scan_rate 的两个参数是 enable=1、mode=2(HS120),
 # 与 OneUI 在高刷模式下写的一样。命令在触摸设备出现时写入(控制器已上电)。
 writes = [{ path = "/sys/class/sec/tsp/cmd", value = "set_scan_rate,1,2" }]
+# EAS 的 schedtune 提权:恢复模式里没有系统的服务帮它提频,把这个写 100
+# (系统给 top-app 的也是 100)后绘制从 11ms 降到 2.6–4.9ms(2026-11-28 实测)
+tune = [{ path = "/dev/stune/schedtune.boost", value = "100" }]
 
 [modules]
 # WLAN 的 Broadcom dhd 驱动(SM8250 的 BCM4375)编进了内核,不需要模块

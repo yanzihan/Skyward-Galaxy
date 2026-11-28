@@ -1238,6 +1238,12 @@ impl<'a> Pages<'a> {
             surface.settle()?;
         }
         eprintln!("display {}", surface.describe());
+        // The pages' own scheduling, where the phone's kernel keeps a knob
+        // for it: the recovery has no system around it to tune the drawing.
+        for w in &cfg.touch.tune {
+            std::fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
+            skyward_sys::kmsg(&format!("wrote {} to {} for the pages' scheduling", w.value, w.path))?;
+        }
         let inputs = Inputs::open(w, h, cfg.touch.writes.clone())?;
         let started = Instant::now();
         let control = Control::open()?;

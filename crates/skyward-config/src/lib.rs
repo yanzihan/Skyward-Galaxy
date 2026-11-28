@@ -372,6 +372,13 @@ pub struct Touch {
     /// step of starting the controller.
     #[serde(default)]
     pub writes: Vec<Write>,
+    /// What is written as the pages start, each value to its file: how the
+    /// phone's own system tunes the scheduler for the pages it runs. On a
+    /// phone whose kernel keeps EAS's schedtune, `100` in
+    /// `/dev/stune/schedtune.boost` lifts the recovery's drawing above the
+    /// idle governors, the way the system lifts its own top app.
+    #[serde(default)]
+    pub tune: Vec<Write>,
 }
 
 /// Partitions as the phone itself mounts them.
