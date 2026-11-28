@@ -210,6 +210,15 @@ pub fn libraries() -> Result<Option<PathBuf>> {
     Ok(bundle(&format!("com.android.vndk.v{version}"))?.map(|at| at.join(BUNDLE_LIBS)))
 }
 
+/// Open the bundle the installed system's own runtime lies in, which its
+/// programs are loaded by. An install takes the bundle's mount away with
+/// the partition it lies on, so it is opened again once that is back,
+/// before the programs that ask for its loader are started again.
+pub fn open_runtime_bundle() -> Result<()> {
+    bundle(RUNTIME_BUNDLE)?;
+    Ok(())
+}
+
 /// The newest build of the vendor interface whose bundle the phone's
 /// partitions carry, as the number in its name.
 fn newest_bundle() -> Result<Option<u32>> {

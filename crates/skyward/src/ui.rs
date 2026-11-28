@@ -1787,6 +1787,24 @@ impl Pages<'_> {
                     Ok(_) => self.app.set_mounts(self.mounts()),
                     Err(e) => skyward_sys::kmsg(&format!("super's partitions were not mounted again after the install: {e:#}"))?,
                 }
+                // The bundles of libraries the phone's own programs run
+                // against went with those partitions. Open them again too,
+                // so the key services' supervisors can start the programs
+                // again, which ask for the loader inside one of them.
+                for (what, opened) in [("libraries", secure::libraries().map(|_| ())), ("runtime", secure::open_runtime_bundle())] {
+                    if let Err(e) = opened {
+                        skyward_sys::kmsg(&format!("the {what} bundle was not opened again after the install: {e:#}"))?;
+                    }
+                }
+                // The WLAN's own programs ran from those partitions too:
+                // turn it on again where it was on.
+                if self.wlan_on && let Some(w) = &self.wlan {
+                    // Off first: the supplicant the install ended may not
+                    // have been noticed gone yet, and one thought to be
+                    // running is not started again.
+                    w.send(wlan::Command::Off);
+                    w.send(wlan::Command::On);
+                }
                 // A sideload or an update the system asked for is done
                 // with however it went, and so is rescue, once its page
                 // is left or the computer asks the phone to leave. A
@@ -2353,7 +2371,13 @@ impl Pages<'_> {
                 return Ok(self.app.backup_deleted(deleted, now));
             }
             Effect::StopBackup => self.backuper.as_ref().context("there is no backup or restore to stop")?.stop(),
-            Effect::Wlan(on) => wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off }),
+            Effect::Wlan(on) => {
+                // What the user chose outlasts an install, which takes the
+                // WLAN down with the partitions: it is turned on again after
+                // one where it was on.
+                self.wlan_on = on;
+                wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off })
+            }
             Effect::ScanWlan => {
                 self.scanned_at = Instant::now();
                 wlan_worker(&self.wlan)?.send(wlan::Command::Scan);
