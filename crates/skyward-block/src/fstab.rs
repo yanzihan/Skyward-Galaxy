@@ -64,11 +64,20 @@ pub fn entries(text: &str) -> Vec<Entry> {
 
 /// Every entry of the phone's own table, read from wherever the table is.
 fn table() -> Result<Vec<Entry>> {
+    table_of(&FILES)
+}
+
+/// Every entry of the tables at `files`, each that is a file read and the
+/// rest passed over. A name can be there and still not be a file: where
+/// /odm is not mounted, /odm/etc points back into /vendor and the kernel
+/// refuses to follow it, and that must not take the phone's table with it.
+fn table_of(files: &[&str]) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
-    for file in FILES {
+    for file in files {
         let text = match std::fs::read_to_string(file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => continue,
             Err(e) => return Err(e).with_context(|| format!("read {file}")),
         };
         out.extend(entries(&text));
@@ -176,5 +185,21 @@ mod tests {
     fn comments_and_short_lines_are_passed_over() {
         assert!(entries("# nothing\n\n/dev/x /y f2fs rw\n").is_empty());
         assert_eq!(entries(TABLE).len(), 3);
+    }
+
+    #[test]
+    fn a_table_name_that_points_back_at_itself_is_passed_over() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("skyward-fstab-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let looped = dir.join("looped");
+        let _ = std::fs::remove_file(&looped);
+        symlink(&looped, &looped).unwrap();
+        let table = dir.join("fstab");
+        std::fs::write(&table, TABLE).unwrap();
+        let (looped, table) = (looped.to_str().unwrap(), table.to_str().unwrap());
+        let read = table_of(&[looped, table, "/no/such/table"]).unwrap();
+        assert_eq!(read.len(), 3, "the loop and the missing names are passed over");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
