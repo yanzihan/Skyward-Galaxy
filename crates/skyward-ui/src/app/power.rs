@@ -159,12 +159,16 @@ impl App {
     /// now, then the panel goes off. A finger on the glass lets go of what
     /// it held, and the page stops where it is.
     pub(super) fn sleep(&mut self, now: u64) {
+        // What the panel showed goes dark as it was: a lock screen fading
+        // out stays the lock screen, and never a flash of the page under it.
         self.darkening = self.panel(now);
         self.curtain.set(false, now);
         self.display_on = false;
-        self.locked = false;
-        self.glass = None;
         self.bright = full_brightness();
+        self.lock_from = None;
+        self.lock_grabbed = false;
+        self.lock_slide = 0.0;
+        self.lock_tapped = None;
         match std::mem::replace(&mut self.drag, Drag::Idle) {
             Drag::Confirm { .. } => {
                 self.state.confirm = 0.0;
@@ -377,28 +381,71 @@ mod tests {
         assert!(app.locked(), "the power key lights the panel behind the lock screen");
         tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 700);
         assert!(app.locked(), "a tap leaves the lock screen where it stands");
-        // The bar unlocks only slid all the way across, with a tap of the
-        // motor as it does.
-        app.touch(Touch::Down(40.0, H as f32 - 100.0), &f, 800);
-        app.touch(Touch::Move(40.0 + W as f32 * 0.6, H as f32 - 100.0), &f, 830);
+        // The bar unlocks only slid all the way across from its knob, with
+        // a tap of the motor as it does.
+        let (knob_x, knob_y) = lock_knob();
+        app.touch(Touch::Down(knob_x, knob_y), &f, 800);
+        app.touch(Touch::Move(knob_x + W as f32 * 0.6, knob_y), &f, 830);
         assert_eq!(app.touch(Touch::Up, &f, 860), vec![Effect::Haptic], "the bar taps the motor as it unlocks");
         assert!(!app.locked());
         tap_at(&mut app, &f, &i, Action::Open(Screen::Settings), 1000);
         assert_eq!(app.screen(), Screen::Settings, "a tap on the lit panel does");
     }
 
+    /// Where the lock screen's knob stands before it is slid.
+    fn lock_knob() -> (f32, f32) {
+        let (bar_x, bar_y, _, bar_h, inset) = lock_bar(W as f32, H as f32);
+        (bar_x + inset, bar_y + bar_h / 2.0)
+    }
+
     #[test]
-    fn a_short_slide_leaves_the_lock_screen_where_it_stands() {
-        let (f, i) = (fonts(), info());
+    fn only_the_knob_drags_the_bar() {
+        let f = fonts();
         let mut app = App::new(Screen::Home, W, H, PPD);
         press(&mut app, Key::Power, 0);
         press(&mut app, Key::Power, 500);
         assert!(app.locked());
-        app.touch(Touch::Down(40.0, H as f32 - 100.0), &f, 800);
-        app.touch(Touch::Move(40.0 + W as f32 * 0.2, H as f32 - 100.0), &f, 830);
+        // A finger away from the knob drags nothing, however far it goes.
+        let (x, y) = (W as f32 / 2.0, H as f32 * 0.5);
+        app.touch(Touch::Down(x, y), &f, 800);
+        app.touch(Touch::Move(W as f32 - 1.0, y), &f, 830);
+        assert!(app.touch(Touch::Up, &f, 860).is_empty());
+        assert!(app.locked(), "the bar stayed where it was");
+    }
+
+    #[test]
+    fn a_short_slide_leaves_the_lock_screen_where_it_stands() {
+        let f = fonts();
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        press(&mut app, Key::Power, 0);
+        press(&mut app, Key::Power, 500);
+        assert!(app.locked());
+        let (knob_x, knob_y) = lock_knob();
+        app.touch(Touch::Down(knob_x, knob_y), &f, 800);
+        app.touch(Touch::Move(knob_x + W as f32 * 0.2, knob_y), &f, 830);
         assert!(app.touch(Touch::Up, &f, 860).is_empty(), "no motor where nothing opened");
         assert!(app.locked(), "short of the far end it stays");
-        let _ = i;
+    }
+
+    #[test]
+    fn two_taps_on_the_lock_screen_put_the_panel_back_to_sleep() {
+        let f = fonts();
+        let mut app = App::new(Screen::Home, W, H, PPD);
+        press(&mut app, Key::Power, 0);
+        press(&mut app, Key::Power, 500);
+        assert!(app.locked() && app.display_on());
+        let (x, y) = (W as f32 / 2.0, H as f32 * 0.4);
+        app.touch(Touch::Down(x, y), &f, 700);
+        app.touch(Touch::Up, &f, 710);
+        assert!(app.display_on(), "one tap leaves the panel lit");
+        app.touch(Touch::Down(x, y), &f, 800);
+        app.touch(Touch::Up, &f, 810);
+        assert!(!app.display_on(), "two of them put it to sleep");
+        assert!(app.locked(), "and what fades out is the lock screen, not the page under it");
+        // The panel woken again stands at its lock screen, the double tap
+        // having been used up.
+        press(&mut app, Key::Power, 2000);
+        assert!(app.locked() && app.display_on());
     }
 
     #[test]

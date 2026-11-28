@@ -650,6 +650,15 @@ const BACK_SWIPE_DP: f32 = 56.0;
 /// Two taps on the dark panel this close together, in milliseconds, light it
 /// again, as the phone's own system does.
 const DOUBLE_TAP_MS: u64 = 400;
+/// Where the lock screen's bar stands: its left end and top, its width and
+/// height, and the knob's inset from either end. The knob travels from one
+/// inset to the other, and the finger that slides the bar lands on it.
+pub(crate) fn lock_bar(w: f32, h: f32) -> (f32, f32, f32, f32, f32) {
+    let bar_h = h * 0.062;
+    let bar_w = w * 0.80;
+    let (bar_x, bar_y) = ((w - bar_w) / 2.0, h - bar_h * 2.4);
+    (bar_x, bar_y, bar_w, bar_h, bar_h * 0.55)
+}
 /// A pixel of every this many of the page is kept for the picture the lock
 /// screen keeps behind itself, small enough to soften cheaply and soft
 /// enough once stretched back.
@@ -1024,7 +1033,13 @@ pub struct App {
     /// How far the lock screen's bar has been slid towards unlocking, from 0
     /// to 1, and where the finger came down to slide it.
     lock_slide: f32,
-    lock_from: Option<f32>,
+    lock_from: Option<(f32, f32)>,
+    /// Whether the finger came down on the lock screen's knob: only it drags
+    /// the bar, and a finger anywhere else is a tap.
+    lock_grabbed: bool,
+    /// The last tap on the lock screen that did not slide it: two in quick
+    /// succession put the panel back to sleep.
+    lock_tapped: Option<(u64, f32, f32)>,
     /// What the panel showed, frosted, kept while the lock screen stands.
     glass: Option<Canvas>,
     /// The page the panel showed last, one pixel in [`LOCK_STEP`] of each
@@ -1195,6 +1210,8 @@ impl App {
             today: String::new(),
             lock_slide: 0.0,
             lock_from: None,
+            lock_grabbed: false,
+            lock_tapped: None,
             glass: None,
             behind: None,
             frosted: None,

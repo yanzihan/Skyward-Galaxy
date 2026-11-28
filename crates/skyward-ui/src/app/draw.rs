@@ -245,13 +245,10 @@ impl App {
         }
         // The bar the finger slides: a circle with an arrow at its left,
         // and what sliding does beside it.
-        let bar_h = h * 0.062;
-        let bar_w = w * 0.80;
-        let (bar_x, bar_y) = ((w - bar_w) / 2.0, h - bar_h * 2.4);
+        let (bar_x, bar_y, bar_w, bar_h, inset) = lock_bar(w, h);
         out.fill_round_rect(bar_x, bar_y, bar_w, bar_h, bar_h / 2.0, t.pal.card);
         // The knob follows the finger along the bar, from one end of it to
         // the other.
-        let inset = bar_h * 0.55;
         let travel = bar_w - inset * 2.0;
         let (knob_cx, knob_cy) = (bar_x + inset + travel * self.lock_slide, bar_y + bar_h / 2.0);
         out.fill_circle(knob_cx, knob_cy, bar_h * 0.40, t.pal.accent);

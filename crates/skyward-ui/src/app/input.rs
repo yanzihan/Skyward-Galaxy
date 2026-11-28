@@ -40,12 +40,21 @@ impl App {
         // finger lets it go unlocked.
         if self.locked {
             match ev {
-                Touch::Down(x, _) => {
-                    self.lock_from = Some(x);
+                Touch::Down(x, y) => {
+                    // Only the knob drags the bar: a finger anywhere else on
+                    // the lock screen is a tap, for the double tap that puts
+                    // the panel to sleep.
+                    let (bar_x, bar_y, bar_w, bar_h, inset) = lock_bar(self.w as f32, self.h as f32);
+                    let travel = bar_w - inset * 2.0;
+                    let (knob_x, knob_y) = (bar_x + inset + travel * self.lock_slide, bar_y + bar_h / 2.0);
+                    self.lock_grabbed = (x - knob_x).powi(2) + (y - knob_y).powi(2) <= (bar_h * 0.55).powi(2);
+                    self.lock_from = Some((x, y));
                     self.lock_slide = 0.0;
                 }
                 Touch::Move(x, _) => {
-                    if let Some(from) = self.lock_from {
+                    if self.lock_grabbed
+                        && let Some((from, _)) = self.lock_from
+                    {
                         let span = self.w as f32 * 0.55;
                         let slide = ((x - from) / span).clamp(0.0, 1.0);
                         if (slide - self.lock_slide).abs() > 0.001 {
@@ -58,12 +67,31 @@ impl App {
                     // The bar unlocks only all the way across, and taps the
                     // motor as it does; a tap that did not slide leaves the
                     // lock screen where it stands.
-                    let took = self.lock_slide >= 0.97;
-                    self.lock_from = None;
+                    let took = self.lock_grabbed && self.lock_slide >= 0.97;
+                    let from = self.lock_from.take();
+                    self.lock_grabbed = false;
                     self.lock_slide = 0.0;
                     if took {
+                        self.lock_tapped = None;
                         self.unlock_panel(now);
                         return vec![Effect::Haptic];
+                    }
+                    // Two taps in the time a double tap takes, close enough
+                    // together, put the panel back to sleep, as the stock's
+                    // own lock screen does.
+                    if let Some((x, y)) = from {
+                        let near = self.theme().m.dp(24.0);
+                        let twin = self.lock_tapped.is_some_and(|(when, at_x, at_y)| {
+                            now <= when + DOUBLE_TAP_MS && (x - at_x).abs() < near && (y - at_y).abs() < near
+                        });
+                        self.lock_tapped = match twin {
+                            true => None,
+                            false => Some((now, x, y)),
+                        };
+                        if twin {
+                            self.sleep(now);
+                            return Vec::new();
+                        }
                     }
                     self.dirty = true;
                 }
