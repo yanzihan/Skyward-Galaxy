@@ -1779,6 +1779,14 @@ impl Pages<'_> {
             if finished {
                 self.installer = None;
                 self.sideloading = false;
+                // An install takes the logical partitions out from under
+                // what runs from them, the key services above all. Put them
+                // back at once, so decrypting, or opening internal storage,
+                // does not wait for the recovery to be restarted.
+                match skyward_vab::mount_partitions() {
+                    Ok(_) => self.app.set_mounts(self.mounts()),
+                    Err(e) => skyward_sys::kmsg(&format!("super's partitions were not mounted again after the install: {e:#}"))?,
+                }
                 // A sideload or an update the system asked for is done
                 // with however it went, and so is rescue, once its page
                 // is left or the computer asks the phone to leave. A
