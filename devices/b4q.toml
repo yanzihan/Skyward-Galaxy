@@ -50,6 +50,10 @@ probe = "http://connectivitycheck.gstatic.com/generate_204"
 path = "/sys/kernel/cnss/fs_ready"
 value = "1"
 
+[backup]
+# 三星自己的 NV 分区(SEC_EFS 是安全侧的 EFS)加上高通的基带设置分区
+efs = ["efs", "sec_efs", "modemst1", "modemst2", "fsg", "fsc"]
+
 [haptics]
 strength = { lightest = 0.2, strongest = 1.0 }
 
