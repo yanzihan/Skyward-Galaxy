@@ -72,12 +72,10 @@ pub struct BootSlots {
     pub successful: [bool; 2],
 }
 
-/// The booted slot, or `None` on devices that are not A/B.
+/// The booted slot: none, now that the service is for Samsung's A-only
+/// phones, whose partitions carry no slot suffix.
 pub fn current_slot() -> Result<Option<Slot>> {
-    match skyward_block::slot_suffix()? {
-        None => Ok(None),
-        Some(s) => Slot::from_suffix(&s).map(Some).ok_or_else(|| anyhow!("slot suffix {s:?}")),
-    }
+    Ok(None)
 }
 
 /// The slot to read or write: the booted one, and A where the phone has no
@@ -87,14 +85,11 @@ pub fn booted_slot() -> Result<Slot> {
     Ok(current_slot()?.unwrap_or(Slot::A))
 }
 
-/// The name `base`, which is a partition of `slot`, goes by on this phone:
-/// with the slot's suffix where the phone has slots, and bare where it has
-/// none, as a phone that is not A/B names them.
-pub fn partition_name(base: &str, slot: Slot) -> Result<String> {
-    Ok(match current_slot()? {
-        Some(_) => format!("{base}{}", slot.suffix()),
-        None => base.to_string(),
-    })
+/// The name `base` goes by on this phone: the bare name, as a phone that
+/// is not A/B names its partitions. The slot is kept in the signature for
+/// the callers that still carry one, and names nothing.
+pub fn partition_name(base: &str, _slot: Slot) -> Result<String> {
+    Ok(base.to_string())
 }
 
 /// Virtual A/B update phase as libsnapshot records it. Anything but `None`
