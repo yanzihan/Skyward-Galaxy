@@ -30,11 +30,10 @@ pub struct Held {
     pub size: u64,
     /// Which of [`BACKUP_PARTS`] it holds.
     pub parts: [bool; 4],
-    /// The phone it was made on, by its codename, the system it ran, as
-    /// its version reads, and the slot it was made from.
+    /// The phone it was made on, by its codename, and the system it ran, as
+    /// its version reads.
     pub device: String,
     pub system: Option<String>,
-    pub slot: Option<Slot>,
 }
 
 /// Backing up or restoring, as its page shows it.
@@ -89,8 +88,8 @@ pub enum BackupRefusal {
     /// Too little room where the backup goes: the bytes it takes, and the
     /// bytes free.
     Room { needed: u64, free: u64 },
-    /// An update is in flight, and the slot's partitions in super are its
-    /// to change.
+    /// An update is in flight, and the partitions in super are its to
+    /// change.
     Update(SnapshotState),
     /// The backup was made on another phone, by its codename.
     OtherPhone(String),
@@ -217,7 +216,6 @@ mod tests {
             parts,
             device: "p3q".into(),
             system: Some("G9980ZHSGHZB1".into()),
-            slot: Some(Slot::B),
         };
         BackupEntry { place, name: fmt::stamp(made, 0), held: Ok(held) }
     }

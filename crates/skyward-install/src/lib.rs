@@ -26,7 +26,7 @@ pub use image::{ImageKind, Ramdisk};
 #[cfg(target_os = "android")]
 pub use run::{Detach, Installer};
 use skyward_info::{Battery, Charge};
-use skyward_vab::{Slot, SnapshotState};
+use skyward_vab::SnapshotState;
 
 /// The least charge to install on, without and with a charger, as
 /// Android's recovery asks.
@@ -119,12 +119,12 @@ pub enum Event {
     Finished(Outcome),
 }
 
-/// How this recovery went back into the recovery partitions an install
+/// How this recovery went back into the recovery partition an install
 /// wrote over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reflash {
-    /// Into those of these slots.
-    Written(Vec<Slot>),
+    /// It went back in.
+    Written,
     /// It could not be, for this reason.
     Failed(String),
 }
@@ -137,7 +137,7 @@ pub enum Stage {
     Writing { done: u64, total: u64 },
     /// It reads back what it wrote, one partition after another.
     Verifying { index: usize, count: usize, partition: String },
-    /// It runs the package's own last steps and switches slots.
+    /// It runs the package's own last steps.
     Finishing,
     /// An image is written and read back: bytes so far, of all.
     Flashing { done: u64, total: u64 },
@@ -160,11 +160,11 @@ pub enum Stage {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// The update is in `slot`, which starts next; `wipe` when all user data
-    /// is to be erased before it does.
-    Installed { slot: Slot, wipe: bool },
-    /// The image is in the partition of these slots.
-    Flashed { partition: &'static str, slots: Vec<Slot> },
+    /// The update is installed; `wipe` when all user data is to be erased
+    /// before the system it put in starts.
+    Installed { wipe: bool },
+    /// The image is in the partition.
+    Flashed { partition: &'static str },
     /// The install script ran to its end; `wipe_cache` when it asked for
     /// the cache partition to be erased after.
     Ran { wipe_cache: bool },
@@ -255,9 +255,8 @@ pub enum Failure {
 /// What the screen tells the installer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// Write the image held in [`Event::Image`] to `partition` in these
-    /// slots.
-    Flash { partition: &'static str, slots: Vec<Slot> },
+    /// Write the image held in [`Event::Image`] to `partition`.
+    Flash { partition: &'static str },
     /// Install the update held in [`Event::Ready`], or run the script held
     /// in [`Event::Script`].
     Install,

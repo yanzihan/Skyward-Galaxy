@@ -1,4 +1,4 @@
-//! The mount page: the slot's partitions, each mounted or not.
+//! The mount page: the logical partitions, each mounted or not.
 
 use super::*;
 

@@ -15,7 +15,7 @@ use skyward_net::reach::Reach;
 use skyward_net::Unanswered;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Joined, Power, Stage as WlanStage, Wlan};
-use skyward_vab::{Hold, Slot, SnapshotState};
+use skyward_vab::{Hold, SnapshotState};
 use std::sync::OnceLock;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -257,8 +257,8 @@ pub fn snapshot_script_note(l: Lang, s: &SnapshotState) -> Option<&'static str> 
     Some(l.pick(text))
 }
 
-/// Why the slot's partitions in super are not backed up while an update is
-/// in flight; `None` when none is.
+/// Why the partitions in super are not backed up while an update is in
+/// flight; `None` when none is.
 pub fn snapshot_backup_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
     let text = match s {
         SnapshotState::None => return None,
@@ -296,9 +296,9 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
             match state {
                 SnapshotState::Snapshotted | SnapshotState::Merging => tr!(
                     l,
-                    "更新合并完成前，暂不{what}。你可以在「高级 > 系统更新」中查看。",
-                    "更新合併完成前，暫不{what}。你可以在「進階 > 系統更新」中查看。",
-                    "{parts} aren't {what} until the update merges. You can see it in Advanced > System update."
+                    "更新合并完成前，暂不{what}。请重启到系统完成更新后重试。",
+                    "更新合併完成前，暫不{what}。請重新啟動到系統完成更新後重試。",
+                    "{parts} aren't {what} until the update merges. Reboot to the system to finish it, then try again."
                 ),
                 SnapshotState::MergeFailed => tr!(
                     l,
@@ -432,17 +432,17 @@ pub fn erase_stop(l: Lang, s: &EraseStop) -> (String, Option<String>) {
     match s {
         EraseStop::Update(Hold::Unconfirmed) => (
             said([
-                "当前槽位的系统更新尚未完成，暂无法清除。你可以在「高级 > 系统更新」中合并后重试。",
-                "目前槽位的系統更新尚未完成，暫時無法清除。你可以在「進階 > 系統更新」中合併後重試。",
-                "The current slot's system update hasn't finished, so nothing can be wiped yet. Merge it in Advanced > System update, then try again.",
+                "系统更新尚未完成，暂无法清除。请重启到系统完成更新后重试。",
+                "系統更新尚未完成，暫時無法清除。請重新啟動到系統完成更新後重試。",
+                "A system update hasn't finished, so nothing can be wiped yet. Reboot to the system to finish it, then try again.",
             ]),
             None,
         ),
         EraseStop::Update(Hold::Merging) => (
             said([
-                "系统更新正在合并，暂无法清除。你可以在「高级 > 系统更新」中查看，合并完成后重试。",
-                "系統更新正在合併，暫時無法清除。你可以在「進階 > 系統更新」中查看，合併完成後重試。",
-                "A system update is merging, so nothing can be wiped yet. You can see it in Advanced > System update; try again once it has merged.",
+                "系统更新正在合并，暂无法清除。请重启到系统完成更新后重试。",
+                "系統更新正在合併，暫時無法清除。請重新啟動到系統完成更新後重試。",
+                "A system update is merging, so nothing can be wiped yet. Reboot to the system to finish it, then try again.",
             ]),
             None,
         ),
@@ -815,17 +815,6 @@ pub fn partition_role(l: Lang, name: &str) -> &'static str {
         "vbmeta_vendor" => ["厂商分区的验证数据", "廠商分割區的驗證資料", "Verification data of the vendor partitions"],
         _ => ["分区", "分割區", "Partition"],
     })
-}
-
-/// `槽位 B`, `槽位 A 和 B`, `slot B`, `slots A and B`
-pub fn slots(l: Lang, slots: &[Slot]) -> String {
-    let letters: Vec<&str> = slots.iter().map(|s| s.letter()).collect();
-    let joined = letters.join(l.pick([" 和 ", " 和 ", " and "]));
-    match (l, slots.len()) {
-        (Lang::En, 1) => format!("slot {joined}"),
-        (Lang::En, _) => format!("slots {joined}"),
-        _ => format!("槽位 {joined}"),
-    }
 }
 
 /// How long the screen stays on with nothing touched: `30 秒`, `2 分钟`,
@@ -1420,10 +1409,6 @@ mod tests {
         assert_eq!(date(HANS, 1_709_164_800, 0), "2024年2月29日");
         assert_eq!(date(HANS, 1_709_164_800 - 8 * 3600 - 1, 0), "2024年2月28日");
         assert_eq!(patch(HANS, &PatchLevel { year: 2026, month: 4, day: 1 }), "2026年4月1日");
-        assert_eq!(slots(HANS, &[Slot::B]), "槽位 B");
-        assert_eq!(slots(HANS, &[Slot::A, Slot::B]), "槽位 A 和 B");
-        assert_eq!(slots(Lang::En, &[Slot::B]), "slot B");
-        assert_eq!(slots(Lang::En, &[Slot::A, Slot::B]), "slots A and B");
     }
 
     #[test]

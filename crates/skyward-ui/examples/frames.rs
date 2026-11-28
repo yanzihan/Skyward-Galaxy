@@ -3,7 +3,7 @@ use skyward_ui::app::{Action, FileKind, FileRow, Key, Screen, Touch};
 use skyward_ui::pages::Band;
 use skyward_ui::widgets::{self, Cap};
 use skyward_ui::{pages, App, Canvas, Ctx, Fonts, Theme};
-use skyward_vab::{Slot, SnapshotState};
+use skyward_vab::SnapshotState;
 use std::time::Instant;
 
 // A Galaxy S21 Ultra 5G panel: 1440 × 3200 at 560 dpi, 120 frames a second.
@@ -366,7 +366,6 @@ fn info() -> DeviceInfo {
             plugged: true,
             sources: Vec::new(),
         }),
-        slot: Some(Slot::B),
         snapshot: SnapshotState::None,
         boot: Boot { unlocked: None, verified: None },
     }

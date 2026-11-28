@@ -35,27 +35,6 @@ pub struct Asked {
     pub unhandled: Option<String>,
 }
 
-/// Which slots an image goes to, by the slot the phone runs from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pick {
-    Current,
-    Other,
-    Both,
-}
-
-impl Pick {
-    pub const ALL: [Pick; 3] = [Pick::Current, Pick::Other, Pick::Both];
-
-    /// The slots this means on a phone running from `current`.
-    pub fn slots(self, current: Slot) -> Vec<Slot> {
-        match self {
-            Pick::Current => vec![current],
-            Pick::Other => vec![current.other()],
-            Pick::Both => vec![Slot::A, Slot::B],
-        }
-    }
-}
-
 /// Where installing stands, as the installer last told.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum Install {
@@ -121,7 +100,6 @@ pub struct Choice {
     pub partitions: Vec<&'static str>,
     /// Which of them is chosen.
     pub partition: usize,
-    pub pick: Pick,
 }
 
 impl App {
@@ -230,9 +208,7 @@ impl App {
                     *overwriting = true;
                 }
             }
-            Event::Image { kind, size, partitions } => {
-                *install = Install::Choosing(Choice { kind, size, partitions, partition: 0, pick: Pick::Current })
-            }
+            Event::Image { kind, size, partitions } => *install = Install::Choosing(Choice { kind, size, partitions, partition: 0 }),
             Event::Script => *install = Install::ConfirmingScript,
             Event::Running => {
                 *install = Install::Scripting { stage: None, running: true };
@@ -341,20 +317,17 @@ mod tests {
         // The image lit the panel, so the user looks and taps past the wake
         // guard.
         tap_at(&mut app, &f, &i, Action::FlashPartition(1), 1000);
-        // A phone without slots has one place the image can go, so no
-        // slot picker shows.
-        assert!(app.frame(&f, &i).hits.iter().all(|h| !matches!(h.action, Action::FlashSlots(_))));
         let track = app.frame(&f, &i).hits.iter().find(|h| h.action == Action::Confirm(Confirm::Flash)).unwrap().rect;
         let y = track.centre().1 - app.top().1;
         app.touch(Touch::Down(track.x + track.h / 2.0, y), &f, 1000);
         app.touch(Touch::Move(track.x + track.w, y), &f, 1000);
-        assert_eq!(app.touch(Touch::Up, &f, 1000), vec![Effect::Flash { partition: "boot", pick: Pick::Current }]);
+        assert_eq!(app.touch(Touch::Up, &f, 1000), vec![Effect::Flash { partition: "boot" }]);
         assert_eq!(app.state.install, Install::Flashing { partition: "boot", stage: None });
         app.install(Event::Progress(Stage::Flashing { done: 10, total: 40 }), 1000);
         assert_eq!(app.state.install, Install::Flashing { partition: "boot", stage: Some(Stage::Flashing { done: 10, total: 40 }) });
         app.key(Key::Back, 1000);
         assert_eq!(app.screen(), Screen::Installing, "a partition being written keeps the page");
-        app.install(Event::Finished(Outcome::Flashed { partition: "boot", slots: vec![Slot::A] }), 1000);
+        app.install(Event::Finished(Outcome::Flashed { partition: "boot" }), 1000);
         assert!(matches!(app.state.install, Install::Finished { damage: None, .. }), "a flash that worked broke nothing");
         assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::System), 2000), vec![Effect::Reboot(Target::System)]);
         app.key(Key::Back, 2000);
@@ -574,9 +547,9 @@ mod tests {
         app.install(Event::Installing { version: None }, 1000);
         app.install(Event::Progress(Stage::Reflashing { done: 1, total: 2 }), 1000);
         assert!(matches!(app.state.install, Install::Updating { stage: Some(Stage::Reflashing { .. }), .. }), "an update writes it back too");
-        app.install(Event::Reflashed(Reflash::Written(vec![Slot::A])), 1000);
-        app.install(Event::Finished(Outcome::Installed { slot: Slot::A, wipe: false }), 1000);
-        assert_eq!(app.state.reflash, Some(Reflash::Written(vec![Slot::A])));
+        app.install(Event::Reflashed(Reflash::Written), 1000);
+        app.install(Event::Finished(Outcome::Installed { wipe: false }), 1000);
+        assert_eq!(app.state.reflash, Some(Reflash::Written));
     }
 
     #[test]
@@ -614,7 +587,7 @@ mod tests {
         assert_eq!((app.screen(), app.state.source), (Screen::Installing, Source::Rescue));
         app.install(Event::Waiting, 0);
         app.install(Event::Checking { size: 4096 }, 0);
-        app.install(Event::Done(Outcome::Installed { slot: Slot::B, wipe: false }), 0);
+        app.install(Event::Done(Outcome::Installed { wipe: false }), 0);
         assert!(matches!(app.state.install, Install::Finished { .. }));
         app.rescue_wiping();
         app.key(Key::Back, 5000);

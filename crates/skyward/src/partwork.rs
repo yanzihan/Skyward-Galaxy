@@ -14,7 +14,6 @@ use skyward_install::package::Phone;
 use skyward_install::wipe::{self as package, Wipe};
 use skyward_install::Refusal;
 use skyward_sys::{bcb, prop};
-use skyward_vab::Slot;
 use std::os::fd::RawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -35,8 +34,8 @@ pub enum Task {
     /// system left in misc lists, once it is found signed with the phone's
     /// update keys and made for this phone.
     Disable { package_size: u64 },
-    /// Undo the sharing of blocks in the slot's ext4 partitions.
-    Unshare { slot: Slot },
+    /// Undo the sharing of blocks in the ext4 partitions.
+    Unshare,
     /// Check the whole of a filesystem and fix what is wrong.
     Repair(Part),
     /// Make a partition's filesystem afresh as this one.
@@ -100,7 +99,7 @@ impl Worker {
             };
             let done = match task {
                 Task::Disable { package_size } => disable(package_size, &mut tell),
-                Task::Unshare { slot } => unshare(slot, &mut tell),
+                Task::Unshare => unshare(&mut tell),
                 Task::Repair(part) => repair(part, &mut tell),
                 Task::Remake(part, filesystem) => remake(part, &filesystem, &mut tell),
             };
@@ -155,19 +154,18 @@ fn disable(package_size: u64, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
     Ok(())
 }
 
-/// Undo the sharing of blocks in the slot's partitions, as Android's own
+/// Undo the sharing of blocks in the logical partitions, as Android's own
 /// recovery did for `adb remount`: each one is looked at, and each that
 /// holds ext4 has e2fsck give its files blocks of their own. The recovery
-/// runs this with none of the slot's partitions mounted, so where it
-/// carries no e2fsck of its own, the installed system's is copied out
-/// first.
-fn unshare(slot: Slot, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
-    let bases = skyward_vab::slot_bases(slot).map_err(|e| Stop::Failed(said(&e)))?;
+/// runs this with none of them mounted, so where it carries no e2fsck of
+/// its own, the installed system's is copied out first.
+fn unshare(tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
+    let bases = skyward_vab::bases().map_err(|e| Stop::Failed(said(&e)))?;
     tell(Event::Listed(bases.clone()));
     let mut held = Vec::new();
     for (index, base) in bases.iter().enumerate() {
         tell(Event::At(index));
-        match filesystem_of(slot, base) {
+        match filesystem_of(base) {
             Ok(Some(filesystem)) if filesystem == "ext4" => held.push(index),
             Ok(Some(filesystem)) => tell(Event::Ended(index, Item::NotShared(filesystem), String::new())),
             Ok(None) => tell(Event::Ended(index, Item::NotShared(String::new()), String::new())),
@@ -177,12 +175,12 @@ fn unshare(slot: Slot, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
     if held.is_empty() {
         return Ok(());
     }
-    let e2fsck = e2fsck(slot)?;
+    let e2fsck = e2fsck()?;
     for index in held {
         tell(Event::At(index));
         let base = &bases[index];
         let ran = (|| -> Result<(Fixed, tools::Ran)> {
-            let whole = skyward_vab::map_whole(slot, base, WORK_MAPPING, false)?;
+            let whole = skyward_vab::map_whole(base, WORK_MAPPING, false)?;
             let ran = fsck::unshare_blocks(&e2fsck, &whole.device);
             skyward_vab::unmap_whole(&whole)?;
             ran
@@ -197,35 +195,34 @@ fn unshare(slot: Slot, tell: &mut dyn FnMut(Event)) -> Result<(), Stop> {
     Ok(())
 }
 
-/// What the slot's partition `base` holds, looked at through a mapping of
-/// its own.
-fn filesystem_of(slot: Slot, base: &str) -> Result<Option<String>> {
-    let whole = skyward_vab::map_whole(slot, base, WORK_MAPPING, true)?;
+/// What the partition `base` holds, looked at through a mapping of its own.
+fn filesystem_of(base: &str) -> Result<Option<String>> {
+    let whole = skyward_vab::map_whole(base, WORK_MAPPING, true)?;
     let held = probe::filesystem(&whole.device);
     skyward_vab::unmap_whole(&whole)?;
     held
 }
 
-/// e2fsck as it runs once the slot's partitions are let go: the recovery's
+/// e2fsck as it runs once the logical partitions are let go: the recovery's
 /// own as it is, or the installed system's, copied out of it.
-fn e2fsck(slot: Slot) -> Result<tools::Tool, Stop> {
+fn e2fsck() -> Result<tools::Tool, Stop> {
     match tools::find(fsck::E2FSCK) {
         Ok(own) if own.libraries.is_empty() => Ok(own),
-        _ => copy_e2fsck(slot),
+        _ => copy_e2fsck(),
     }
 }
 
 /// Copy e2fsck and its own libraries out of the installed system, mounted
 /// for the moment, to where they run from once the system is let go.
-fn copy_e2fsck(slot: Slot) -> Result<tools::Tool, Stop> {
+fn copy_e2fsck() -> Result<tools::Tool, Stop> {
     let copied = (|| -> Result<Result<tools::Tool, Stop>> {
-        skyward_vab::mount_one(slot, tools::SYSTEM)?;
+        skyward_vab::mount_one(tools::SYSTEM)?;
         let found = tools::find(fsck::E2FSCK);
         let copied = match &found {
             Ok(tool) => copy_with_libraries(&tool.program),
             Err(_) => Ok(PathBuf::new()),
         };
-        skyward_vab::unmount_one(slot, tools::SYSTEM)?;
+        skyward_vab::unmount_one(tools::SYSTEM)?;
         let program = copied?;
         Ok(match found {
             Ok(_) => Ok(tools::Tool { program, libraries: vec![E2FSCK_COPY.into(), tools::RECOVERY_LIB64.into()] }),

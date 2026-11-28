@@ -4,7 +4,6 @@
 
 use anyhow::{ensure, Context, Result};
 use skyward_files::Relabeling;
-use skyward_vab::Slot;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
@@ -13,8 +12,8 @@ use std::sync::atomic::AtomicBool;
 
 const DATA: &str = "/data";
 
-/// The rules each of the slot's partitions keeps for its files, by where
-/// they are in it once mounted, in the order Android reads them.
+/// The rules each logical partition keeps for its files, by where they are
+/// in it once mounted, in the order Android reads them.
 const RULES: [(&str, &str); 5] = [
     ("system", "system/etc/selinux/plat_file_contexts"),
     ("system_ext", "etc/selinux/system_ext_file_contexts"),
@@ -25,8 +24,7 @@ const RULES: [(&str, &str); 5] = [
 
 const LABEL: &CStr = c"security.selinux";
 
-/// A partition of the slot that keeps rules is not mounted, by its base
-/// name.
+/// A partition that keeps rules is not mounted, by its name.
 #[derive(Debug)]
 pub struct Unmounted(pub String);
 
@@ -38,12 +36,12 @@ impl std::fmt::Display for Unmounted {
 
 impl std::error::Error for Unmounted {}
 
-/// The installed system's rules for labeling files, from each partition of
-/// `slot` that keeps some: every one of those partitions the slot has must
-/// be mounted, and the system's own are always there.
-pub fn rule_files(slot: Slot) -> Result<Vec<PathBuf>> {
-    let bases = skyward_vab::slot_bases(slot)?;
-    let mounted: Vec<PathBuf> = skyward_vab::mounted_partitions(slot)?.into_iter().map(|m| m.mount_point).collect();
+/// The installed system's rules for labeling files, from each partition
+/// that keeps some: every one of those partitions the phone has must be
+/// mounted, and the system's own are always there.
+pub fn rule_files() -> Result<Vec<PathBuf>> {
+    let bases = skyward_vab::bases()?;
+    let mounted: Vec<PathBuf> = skyward_vab::mounted_partitions()?.into_iter().map(|m| m.mount_point).collect();
     let mut found = Vec::new();
     for (base, file) in RULES {
         if !bases.iter().any(|b| b == base) {

@@ -213,8 +213,6 @@ pub struct Bar<'a> {
     /// The data partition, open or not; nothing once it is wiped, when
     /// there is nothing in it to open.
     pub data: Option<bool>,
-    /// The slot the system runs from, on an A/B phone.
-    pub slot: Option<&'a str>,
     /// The battery's temperature, in tenths of a degree Celsius, which the
     /// bar gives to the tenth.
     pub temp: Option<i32>,
@@ -244,10 +242,9 @@ pub const LOW_BATTERY: u8 = 20;
 
 /// Clock on the left; on the right the battery as the stock status bar draws
 /// it, with a bolt past it while the cable is in, and before it the network
-/// joined and how fast data goes over it, the data partition's lock, the
-/// slot in a tag as the stock bar tags a VPN, and the battery's temperature
-/// in figures over their unit as the stock bar gives a speed. `ink` colours
-/// the clock and every mark but the battery.
+/// joined and how fast data goes over it, the data partition's lock, and the
+/// battery's temperature in figures over their unit as the stock bar gives a
+/// speed. `ink` colours the clock and every mark but the battery.
 pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     let m = &t.m;
     let cy = m.status_cy;
@@ -266,8 +263,8 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
         right -= m.dp(BATTERY_W_DP + BATTERY_CAP_DP);
     }
     // From the battery leftwards: the network's fan, the data partition's
-    // lock, the slot's badge, the temperature, and leftmost, as the stock
-    // bar keeps it, how fast data goes.
+    // lock, the temperature, and leftmost, as the stock bar keeps it, how
+    // fast data goes.
     let gap = m.dp(MARK_GAP_DP);
     let mut left = right;
     if let Some(w) = &bar.wlan {
@@ -275,11 +272,6 @@ pub fn status_bar(c: &mut Canvas, t: &Theme, f: &Fonts, bar: &Bar, ink: Rgba) {
     }
     if let Some(open) = bar.data {
         let (art, ox, oy, w) = lock_mark(t, open, left - gap, cy, ink);
-        c.lay(&art, ox, oy, 1.0);
-        left -= gap + w;
-    }
-    if let Some(slot) = bar.slot {
-        let (art, ox, oy, w) = badge(t, f, slot, left - gap, cy, ink);
         c.lay(&art, ox, oy, 1.0);
         left -= gap + w;
     }
@@ -347,33 +339,6 @@ fn knock_out(shape: &Canvas, cut: &Canvas, ink: Rgba) -> Canvas {
         *px = [ink.r, ink.g, ink.b, (a * (255 - hole) / 255 * ink.a as u32 / 255) as u8];
     }
     art
-}
-
-// The slot's badge, as the stock bar's NFC badge, in dp: its side, how far
-// its corners bend, and how tall the capital cut out of it stands.
-const BADGE_DP: f32 = 12.67;
-const BADGE_BEND_DP: f32 = 3.27;
-const BADGE_CAP_DP: f32 = 6.6;
-
-/// `letter` cut out of a filled badge in `ink`, ending at `right` on the
-/// bar's middle `cy`: its own canvas, where it goes, and how wide it is.
-fn badge(t: &Theme, f: &Fonts, letter: &str, right: f32, cy: f32, ink: Rgba) -> (Canvas, i32, i32, f32) {
-    let m = &t.m;
-    let side = m.dp(BADGE_DP);
-    // The size whose capitals stand that tall, from a size large enough to
-    // measure them to a hundredth.
-    let px = m.dp(BADGE_CAP_DP) * 100.0 / f.speed.cap(100.0);
-    let (ox, oy) = ((right - side - 1.0).floor(), (cy - side / 2.0 - 1.0).floor());
-    let n = ((right - ox + 1.0).ceil() as u32).max((cy + side / 2.0 - oy + 1.0).ceil() as u32);
-    let (x, top) = (right - side - ox, cy - side / 2.0 - oy);
-    let white = Rgba::rgb(255, 255, 255);
-    let mut shape = Canvas::new(n, n);
-    shape.fill_convex(&smooth_rect(x, top, side, side, m.dp(BADGE_BEND_DP)), white);
-    // The letter centred in the badge by its ink.
-    let mut cut = Canvas::new(n, n);
-    let (l, r) = f.speed.ink_span(letter, px);
-    cut.text(&f.speed, letter, x + side / 2.0 - (l + r) / 2.0, top + (side + m.dp(BADGE_CAP_DP)) / 2.0, px, white, None);
-    (knock_out(&shape, &cut, ink), ox as i32, oy as i32, side)
 }
 
 // The data partition's lock, drawn as the stock bar draws its icons, in
@@ -2863,7 +2828,7 @@ mod tests {
         let f = crate::font::bundled();
         let draw = |mark: WlanMark| {
             let mut c = Canvas::filled(1200, 160, t.pal.bg);
-            let bar = Bar { clock: "01:27", battery: Some((40, Some(Bolt::Charging))), wlan: Some(mark), data: None, slot: None, temp: None };
+            let bar = Bar { clock: "01:27", battery: Some((40, Some(Bolt::Charging))), wlan: Some(mark), data: None, temp: None };
             status_bar(&mut c, &t, &f, &bar, t.pal.status);
             c
         };
@@ -2901,7 +2866,7 @@ mod tests {
         let f = crate::font::bundled();
         let mut c = Canvas::filled(1200, 160, t.pal.bg);
         let wlan = Some(WlanMark { level: 3, receiving: true, sending: true, speed: "0.00".into(), unit: "KB/s" });
-        let bar = Bar { clock: "01:27", battery: Some((40, None)), wlan, data: Some(false), slot: Some("B"), temp: Some(362) };
+        let bar = Bar { clock: "01:27", battery: Some((40, None)), wlan, data: Some(false), temp: Some(362) };
         status_bar(&mut c, &t, &f, &bar, t.pal.status);
         // Runs of inked columns on the bar's right half, those a few pixels
         // apart taken as one mark.
@@ -2913,32 +2878,11 @@ mod tests {
                 _ => marks.push((x, x + 1)),
             }
         }
-        assert_eq!(marks.len(), 6, "speed, temperature, badge, lock, fan and battery: {marks:?}");
+        assert_eq!(marks.len(), 5, "speed, temperature, lock, fan and battery: {marks:?}");
         for k in 0..4 {
             let gap = marks[k + 1].0 - marks[k].1;
             assert!((gap as i32 - 13).abs() <= 1, "mark {k} stands 13 pixels short of the next: {marks:?}");
         }
-    }
-
-    #[test]
-    fn the_slot_is_cut_out_of_a_badge_as_the_stock_bar_draws_nfc() {
-        // The stock NFC badge, three pixels a dp: 38 pixels square over the
-        // bar's middle, here with a capital 20 tall cut out of it.
-        let t = Theme::dark(1200, 2608, 3.0);
-        let f = crate::font::bundled();
-        let (art, _, oy, side) = badge(&t, &f, "B", 1000.0, t.m.status_cy, Rgba::rgb(255, 255, 255));
-        assert!((side - 38.0).abs() < 0.1);
-        let alpha = |x: u32, y: u32| art.data[((y * art.w + x) * 4 + 3) as usize];
-        let rows: Vec<u32> = (0..art.h).filter(|&y| (0..art.w).any(|x| alpha(x, y) > 128)).collect();
-        let cols = (0..art.w).filter(|&x| (0..art.h).any(|y| alpha(x, y) > 128)).count();
-        assert!((rows.len() as i32 - 38).abs() <= 1 && (cols as i32 - 38).abs() <= 1, "{} by {cols}", rows.len());
-        let middle = oy as f32 + (rows[0] + rows[rows.len() - 1] + 1) as f32 / 2.0;
-        assert!((middle - t.m.status_cy).abs() <= 1.0, "on the bar's middle: {middle}");
-        // Rows of the badge, clear of its corners, where the letter lets what
-        // is behind show through.
-        let inner = rows[0] + 6..rows[rows.len() - 1] - 5;
-        let cut = inner.filter(|&y| (6..art.w - 6).any(|x| alpha(x, y) < 64)).count();
-        assert!((cut as i32 - 20).abs() <= 1, "the capital cut out: {cut} rows");
     }
 
     #[test]
@@ -2973,7 +2917,7 @@ mod tests {
         let f = crate::font::bundled();
         let draw = |kind| {
             let mut c = Canvas::filled(1200, 160, Rgba::rgb(0, 0, 0));
-            let bar = Bar { clock: "01:27", battery: Some((64, Some(kind))), wlan: None, data: None, slot: None, temp: None };
+            let bar = Bar { clock: "01:27", battery: Some((64, Some(kind))), wlan: None, data: None, temp: None };
             status_bar(&mut c, &t, &f, &bar, t.pal.status);
             c
         };

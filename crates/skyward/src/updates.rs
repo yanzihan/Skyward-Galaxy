@@ -1,15 +1,14 @@
 //! Asking GitHub for Skyward's newest release, downloading its build for
-//! the phone and writing it into the recovery partitions: on a thread of
-//! its own that tells the screen how far it has come.
+//! the phone and writing it into the recovery partition: on a thread of its
+//! own that tells the screen how far it has come.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use skyward_install::upgrade;
 use skyward_net::download::{self, Damaged, Failure, NoRoom, Progress, Refused, Sum};
 use skyward_net::github::{self, Build, Newest};
 use skyward_net::http::{self, Servers};
 use skyward_net::reach::{self, Reach};
 use skyward_net::Unanswered;
-use skyward_vab::Slot;
 use std::os::fd::RawFd;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,8 +34,7 @@ pub enum Task {
     CheckSkyward { probe: String, codename: String },
     /// Download `build` to `path`, check that its image is Skyward for the
     /// phone `codename` names, and write the image into the recovery
-    /// partitions of the slot that starts next and of any other slot that
-    /// holds Skyward.
+    /// partition.
     UpdateSkyward { build: Build, codename: String, path: PathBuf },
 }
 
@@ -46,7 +44,7 @@ pub enum Event {
     /// How far the download has come, and how fast it goes, in bytes a
     /// second.
     Progress(Progress, u64),
-    /// Skyward's build is written into the recovery partitions and read
+    /// Skyward's build is written into the recovery partition and read
     /// back: bytes so far, of all.
     Writing { done: u64, total: u64 },
     Ended(End),
@@ -54,16 +52,16 @@ pub enum Event {
 
 pub enum End {
     Downloaded,
-    /// Skyward's build is in the recovery partitions of these slots.
-    Updated(Vec<Slot>),
+    /// Skyward's build is in the recovery partition.
+    Updated,
     Stopped,
     Failed(Failure),
     /// Skyward's build could not go in, or where it goes could not be told:
     /// why. Nothing was written.
     NotWritten(String),
-    /// Writing Skyward's build into the recovery partitions of these slots
-    /// failed, after some of it was written: why.
-    WriteFailed(Vec<Slot>, String),
+    /// Writing Skyward's build into the recovery partition failed, after
+    /// some of it was written: why.
+    WriteFailed(String),
 }
 
 pub struct Worker {
@@ -275,41 +273,28 @@ fn fetch(
 }
 
 /// Write the image in the zip at `path`, once it is Skyward for the phone
-/// `codename` names, into the recovery partitions of the slot that starts
-/// next and of any other slot that holds Skyward, telling how far that has
+/// `codename` names, into the recovery partition, telling how far that has
 /// come.
 fn write(path: &Path, codename: &str, tell: &dyn Fn(Event)) -> End {
     let dir = Path::new(skyward_block::BY_NAME);
-    let ready = || -> Result<(Vec<u8>, Vec<Slot>)> {
-        let image = upgrade::unzip(path)?;
-        upgrade::check(&image, codename)?;
-        // A phone with slots writes the one that starts next, so the build it
-        // runs stays where it is. One without slots has the single recovery
-        // partition, the one it runs from; A is the name this code gives it.
-        let next = match skyward_vab::current_slot()? {
-            Some(_) => skyward_vab::boot::next_slot().context("ask which slot starts next")?,
-            None => Slot::A,
-        };
-        Ok((image, upgrade::slots(dir, next)?))
-    };
-    let (image, slots) = match ready() {
-        Ok(ready) => ready,
+    let image = match upgrade::unzip(path).and_then(|image| upgrade::check(&image, codename).map(|()| image)) {
+        Ok(image) => image,
         Err(e) => return End::NotWritten(format!("{e:#}")),
     };
     let mut told: Option<Instant> = None;
-    let written = upgrade::write(dir, &image, &slots, &mut |done, total| {
+    let written = upgrade::write(dir, &image, &mut |done, total| {
         if done == total || told.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
             tell(Event::Writing { done, total });
             told = Some(Instant::now());
         }
     });
-    let _ = skyward_sys::kmsg(&format!("Skyward's build written to {slots:?}: {written:?}"));
+    let _ = skyward_sys::kmsg(&format!("Skyward's build written: {written:?}"));
     match written {
-        Ok(()) => End::Updated(slots),
+        Ok(()) => End::Updated,
         // The first part written is told at once, so nothing told is
         // nothing written.
         Err(e) if told.is_none() => End::NotWritten(format!("{e:#}")),
-        Err(e) => End::WriteFailed(slots, format!("{e:#}")),
+        Err(e) => End::WriteFailed(format!("{e:#}")),
     }
 }
 

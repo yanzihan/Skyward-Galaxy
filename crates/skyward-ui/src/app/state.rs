@@ -56,11 +56,10 @@ pub struct State {
     /// A zip's install script runs only if the zip was signed with one of
     /// the phone's update keys.
     pub check_signature: bool,
-    /// The phone keeps its recovery in a partition of each slot, which the
-    /// install page then offers to keep Skyward in.
+    /// The phone keeps a recovery partition, which the install page then
+    /// offers to keep Skyward in.
     pub recovery_partitions: bool,
-    /// Skyward goes back into the recovery partitions an install writes
-    /// over.
+    /// Skyward goes back into the recovery partition an install writes over.
     pub keep_recovery: bool,
     /// How Skyward went back into the recovery partitions the install
     /// wrote over, where it did.
@@ -297,7 +296,7 @@ impl State {
 
     /// Whether the phone has the page `screen`: the WLAN page where the
     /// recovery brings the phone's WLAN up, and updating Skyward where the
-    /// phone also keeps its recovery in a partition of each slot.
+    /// phone also keeps a recovery partition.
     pub fn offers(&self, screen: Screen) -> bool {
         match screen {
             Screen::Wlan => self.wlan.is_some(),

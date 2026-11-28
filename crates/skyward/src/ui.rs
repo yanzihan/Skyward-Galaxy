@@ -477,7 +477,6 @@ fn held(m: &skyward_backup::Manifest) -> Held {
         parts: m.parts(),
         device: m.device.clone(),
         system: m.system.clone(),
-        slot: skyward_vab::Slot::from_suffix(&m.slot),
     }
 }
 
@@ -840,7 +839,7 @@ enum Incoming {
 }
 
 /// What a request on the recovery socket comes to. adbd asks for fastboot
-/// while the slot's partitions are up, which fastbootd cannot work with, so
+/// while the logical partitions are up, which fastbootd cannot work with, so
 /// the phone restarts into fastboot as from the reboot page; fastbootd asks
 /// for the recovery it runs in. A request that finds the recovery already
 /// where it asks to be, as when the keys left fastboot first, needs nothing.
@@ -941,24 +940,20 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
     Ok(rows)
 }
 
-/// The slot's logical partitions and how each shows now, for the mount page.
-/// A mounted partition is in use when a program holds it, or when one of
+/// The logical partitions and how each shows now, for the mount page. A
+/// mounted partition is in use when a program holds it, or when one of
 /// `services` this phone's build of the hardware runs is run from it: those
 /// are started again from there whenever they end.
 fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
     use skyward_ui::app::MountRow;
-    // A phone that is not A/B has one slot, whose partitions carry no
-    // suffix at all.
-    let slot = skyward_vab::current_slot()?.unwrap_or(skyward_vab::Slot::A);
-    let shown = skyward_vab::mounted_partitions(slot)?;
+    let shown = skyward_vab::mounted_partitions()?;
     let holders = skyward_block::mount::holders()?;
-    let props = skyward_info::installed_props(slot)?;
+    let props = skyward_info::installed_props()?;
     let services: Vec<&Service> = services.iter().filter(|s| s.runs_on(&props)).collect();
     let mut rows = Vec::new();
-    for base in skyward_vab::slot_bases(slot)? {
+    for base in skyward_vab::bases()? {
         let point = skyward_vab::mount_point(&base);
-        let name = format!("{base}{}", slot.suffix());
-        let mounted = shown.iter().find(|m| m.partition == name || m.partition == base);
+        let mounted = shown.iter().find(|m| m.partition == base);
         let mut using = BTreeSet::new();
         if let Some(m) = mounted {
             using.extend(holders.get(&skyward_block::devnum(&m.device)?).into_iter().flatten().cloned());
@@ -978,18 +973,15 @@ fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
 }
 
 /// What has to happen before an update writes over the installed system's
-/// partitions: the booted slot's partitions come off, and whatever runs
-/// from them is stopped. Pinning the programs' files in memory, as the
-/// services page does, keeps those files open in this process and with
-/// them the partitions' device-mapper devices busy, so the updater cannot
-/// remove them.
+/// partitions: the logical partitions come off, and whatever runs from them
+/// is stopped. Pinning the programs' files in memory, as the services page
+/// does, keeps those files open in this process and with them the
+/// partitions' device-mapper devices busy, so the updater cannot remove
+/// them.
 fn detach(services: Vec<Service>) -> Detach {
     Box::new(move || {
         let _ = services;
-        // A phone without slots has one set of partitions, named without a
-        // suffix; A is only the name this code gives it.
-        let slot = skyward_vab::current_slot()?.unwrap_or(skyward_vab::Slot::A);
-        skyward_vab::release_partitions(slot, &[])
+        skyward_vab::release_partitions(&[])
     })
 }
 
@@ -1294,15 +1286,11 @@ impl<'a> Pages<'a> {
             }
         };
         app.state.phone_logs = cfg.wipe.logs.len();
-        // Skyward lives in a recovery partition of each slot where the phone
-        // has them, and the install page then offers to keep it there. A phone
-        // without slots has the one partition, named without a suffix, which
-        // Skyward's own update writes as well. A phone with slots holds a
-        // second system where it also has boot and init_boot partitions in
-        // both slots, which a switch writes.
+        // Skyward lives in the recovery partition where the phone has one,
+        // and the install page then offers to keep it there; Skyward's own
+        // update writes that same partition.
         let by_name = Path::new(skyward_block::BY_NAME);
-        let both = |base: &str| -> Result<bool> { Ok(by_name.join(format!("{base}_a")).try_exists()? && by_name.join(format!("{base}_b")).try_exists()?) };
-        app.state.recovery_partitions = by_name.join("recovery").try_exists()? || both("recovery")?;
+        app.state.recovery_partitions = by_name.join("recovery").try_exists()?;
         Ok(Pages {
             cfg,
             programs,
@@ -1415,11 +1403,8 @@ impl<'a> Pages<'a> {
                 self.part_worker = Some(partwork::Worker::start(partwork::Task::Disable { package_size: *package_size })?);
             }
             Work::UnshareBlocks => {
-                // Snapshots are a thing of A/B updates; a phone without
-                // slots has none to unshare, and asking is harmless.
-                let slot = skyward_vab::booted_slot()?;
                 self.app.part_work_started(PartKind::Unshare, true);
-                self.part_worker = Some(partwork::Worker::start(partwork::Task::Unshare { slot })?);
+                self.part_worker = Some(partwork::Worker::start(partwork::Task::Unshare)?);
             }
             Work::Menu | Work::Exit | Work::Fastboot | Work::PromptWipeData | Work::Unsupported(_) => {}
         }
@@ -2089,11 +2074,11 @@ impl Pages<'_> {
                 updates::Event::Writing { done, total } => self.app.skyward_progress(SkywardStage::Write { done, total }, 0),
                 updates::Event::Ended(end) => {
                     let end = match end {
-                        updates::End::Updated(slots) => SkywardEnd::Updated(slots),
+                        updates::End::Updated => SkywardEnd::Updated,
                         updates::End::Stopped => SkywardEnd::Stopped,
                         updates::End::Failed(why) => SkywardEnd::Download(why),
                         updates::End::NotWritten(why) => SkywardEnd::NotWritten(why),
-                        updates::End::WriteFailed(slots, why) => SkywardEnd::WriteFailed(slots, why),
+                        updates::End::WriteFailed(why) => SkywardEnd::WriteFailed(why),
                         updates::End::Downloaded => unreachable!("Skyward's build is written once it is downloaded"),
                     };
                     skyward_sys::kmsg(&format!("updating Skyward ended: {end:?}"))?;
@@ -2322,11 +2307,8 @@ impl Pages<'_> {
                     self.installer = Some(Installer::open(PathBuf::from(path), detach(self.programs.to_vec()), install_options(&self.app))?);
                 }
             }
-            Effect::Flash { partition, pick } => {
-                // A phone without slots writes the plain partition; A is
-                // only a name for it here.
-                let slot = skyward_vab::current_slot()?.unwrap_or(skyward_vab::Slot::A);
-                self.installer.as_ref().context("no installer holds an image")?.flash(partition, pick.slots(slot));
+            Effect::Flash { partition } => {
+                self.installer.as_ref().context("no installer holds an image")?.flash(partition);
             }
             Effect::Cancel => self.cancel_install(now)?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
@@ -2435,17 +2417,13 @@ impl Pages<'_> {
             // A partition that will not mount, or is in use, is the
             // page's to report; the recovery carries on.
             Effect::Mount(base) => {
-                // A phone that is not A/B keeps one set of partitions, which
-                // read as slot A's.
-                let slot = skyward_vab::booted_slot()?;
-                if let Err(e) = skyward_vab::mount_one(slot, &base) {
+                if let Err(e) = skyward_vab::mount_one(&base) {
                     self.app.mount_failed(MountFailure { mounting: true, base, detail: format!("{e:#}") });
                 }
                 self.app.set_mounts(self.mounts());
             }
             Effect::Unmount(base) => {
-                let slot = skyward_vab::booted_slot()?;
-                if let Err(e) = skyward_vab::unmount_one(slot, &base) {
+                if let Err(e) = skyward_vab::unmount_one(&base) {
                     self.app.mount_failed(MountFailure { mounting: false, base, detail: format!("{e:#}") });
                 }
                 self.app.set_mounts(self.mounts());
@@ -2595,8 +2573,7 @@ impl Pages<'_> {
     /// the page's to report, with what to do first.
     fn relabel(&mut self, now: u64) -> Result<()> {
         ensure!(self.relabeler.is_none(), "relabeling is under way already");
-        let slot = skyward_vab::booted_slot()?;
-        match relabel::rule_files(slot) {
+        match relabel::rule_files() {
             Ok(rules) => {
                 self.relabeler = Some(filework::Worker::start(filework::Task::Relabel { rules })?);
                 self.app.relabel_started();
@@ -2697,12 +2674,11 @@ impl Pages<'_> {
     }
 
     /// Leave fastboot for the recovery's pages. init stops fastbootd as the
-    /// port goes through "none"; then the slot's partitions come up as at
+    /// port goes through "none"; then the logical partitions come up as at
     /// boot.
     fn enter_recovery(&mut self) -> Result<()> {
         skyward_sys::usb::switch(skyward_sys::usb::resting(), USB_TIMEOUT)?;
-        let slot = skyward_vab::booted_slot()?;
-        crate::prepare(self.cfg, slot)?;
+        crate::prepare(self.cfg)?;
         self.read_at = Instant::now();
         read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
         self.fastboot = false;

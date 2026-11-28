@@ -10,6 +10,3 @@ libc = { workspace = true }
 prost = "0.14.4"
 skyward-block = { path = "../skyward-block" }
 skyward-lp = { path = "../skyward-lp" }
-
-[target.'cfg(target_os = "android")'.dependencies]
-skyward-binder = { path = "../skyward-binder" }

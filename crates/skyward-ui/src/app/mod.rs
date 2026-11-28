@@ -30,7 +30,7 @@ use skyward_net::github::{Build, Newest};
 use skyward_net::Unanswered;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Joined, Network, Power, Stage as Joining, Traffic, Wlan};
-use skyward_vab::{Hold, Slot, SnapshotState};
+use skyward_vab::{Hold, SnapshotState};
 
 mod act;
 mod backup;
@@ -83,7 +83,7 @@ pub enum Screen {
     Settings,
     Reboot,
     Wipe,
-    /// Mounting and unmounting the slot's partitions.
+    /// Mounting and unmounting the logical partitions.
     Mount,
     Install,
     /// A place's folders and the files in them that can be installed, to
@@ -229,8 +229,6 @@ pub enum Action {
     Sideload,
     /// Send the image to one of the partitions it fits.
     FlashPartition(usize),
-    /// Send the image to these slots.
-    FlashSlots(Pick),
     /// Leave the recovery for this target at once.
     RebootTo(Target),
     /// Stop fastboot and bring the recovery's own pages up, without
@@ -401,17 +399,16 @@ pub enum Effect {
     /// Start installing the file at this full path, opened in the file
     /// manager, telling how it goes as [`Effect::Sideload`] does.
     InstallPath(String),
-    /// Write the image the installer holds to `partition` in the slots
-    /// `pick` means.
-    Flash { partition: &'static str, pick: Pick },
+    /// Write the image the installer holds to `partition`.
+    Flash { partition: &'static str },
     /// Stop waiting for the computer, for where an image goes, or for an
     /// update to be agreed to.
     Cancel,
-    /// Read the slot's partitions for the mount page, which has just opened.
+    /// Read the logical partitions for the mount page, which has just opened.
     ReadMounts,
-    /// Mount the slot's partition with this base name, such as `system`.
+    /// Mount the partition with this name, such as `system`.
     Mount(String),
-    /// Unmount the slot's partition with this base name.
+    /// Unmount the partition with this name.
     Unmount(String),
     /// List the folder at this path for the file manager.
     ReadDir(String),
@@ -427,7 +424,7 @@ pub enum Effect {
     /// did not open with [`App::unlock_failed`].
     Unlock { user: u32, code: String },
     /// Hand the USB port back from fastboot to adb, bring up what the
-    /// recovery runs from the slot's partitions, then show its pages with
+    /// recovery runs from the logical partitions, then show its pages with
     /// [`App::enter_recovery`].
     EnterRecovery,
     /// Erase all user data, as a factory reset does, telling how it goes

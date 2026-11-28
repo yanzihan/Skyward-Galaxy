@@ -62,9 +62,6 @@ enum Cmd {
         #[arg(long)]
         config: String,
     },
-    /// Print the suffix of the slot the phone runs from and, where the
-    /// phone's boot control runs, what it holds of each slot.
-    Slot,
     /// List modules in dependency load order from a source directory.
     Modules {
         #[arg(long, default_value = "/vendor/lib/modules")]
@@ -89,9 +86,6 @@ enum Cmd {
         /// The super partition, or an image of its start.
         #[arg(long = "super", default_value = "/dev/block/by-name/super")]
         super_dev: PathBuf,
-        /// Metadata slot: 0 for _a, 1 for _b. Defaults to the booted slot.
-        #[arg(long)]
-        slot: Option<u32>,
     },
     /// Tell what a package or image is, the way the installer reads it.
     Identify { file: PathBuf },
@@ -103,13 +97,13 @@ enum Cmd {
     /// reset makes /metadata afresh.
     #[cfg(target_os = "android")]
     Mkfs { device: PathBuf, filesystem: String },
-    /// Map the booted slot's partitions from super and mount them read-only.
+    /// Map the logical partitions from super and mount them read-only.
     Mount,
     /// Unmount what `mount` mounted and remove its device-mapper devices.
     Umount,
-    /// Print where an update stands: its state, the slot it came from, each
-    /// snapshot as libsnapshot keeps it and as the kernel maps it, and the
-    /// kernel's snapshot targets.
+    /// Print where an update stands: its state, each snapshot as libsnapshot
+    /// keeps it and as the kernel maps it, and the kernel's snapshot
+    /// targets.
     Update,
     /// Keep the configuration's programs that this phone runs, and those
     /// its partitions name for its keys, going until stopped.
@@ -231,8 +225,7 @@ enum Cmd {
     /// what its last scan saw.
     #[cfg(target_os = "android")]
     WlanStatus,
-    /// Say what the phone's weaver says of itself, which reads no slot and
-    /// changes nothing.
+    /// Say what the phone's weaver says of itself, which changes nothing.
     #[cfg(target_os = "android")]
     Weaver,
     /// Open the data partition with the key the phone keeps for it, check
@@ -296,7 +289,6 @@ fn main() -> Result<()> {
     }
     match Cli::parse().cmd {
         Cmd::Info { config } => info(&config),
-        Cmd::Slot => slot(),
         Cmd::Modules { source } => modules(&source),
         Cmd::Load { config, names } => {
             let cfg = DeviceConfig::load(&config)?;
@@ -322,11 +314,11 @@ fn main() -> Result<()> {
         Cmd::Discard { device } => skyward_block::erase::discard(&device),
         #[cfg(target_os = "android")]
         Cmd::Mkfs { device, filesystem } => skyward_block::erase::make(&device, &filesystem, &[], false),
-        Cmd::Lp { super_dev, slot } => lp(&super_dev, slot),
+        Cmd::Lp { super_dev } => lp(&super_dev),
         Cmd::Update => update(),
         Cmd::Identify { file } => identify(&file),
         Cmd::Mount => {
-            let mounts = skyward_vab::mount_partitions(booted_slot()?)?;
+            let mounts = skyward_vab::mount_partitions()?;
             for d in &mounts.damaged {
                 println!("damaged: {d}");
             }
@@ -335,22 +327,21 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Umount => skyward_vab::unmount_partitions(booted_slot()?),
+        Cmd::Umount => skyward_vab::unmount_partitions(),
         #[cfg(target_os = "android")]
         Cmd::Services { config } => {
-            let slot = booted_slot()?;
-            let props = skyward_info::installed_props(slot)?;
+            let props = skyward_info::installed_props()?;
             let services: Vec<Started> = DeviceConfig::load(&config)?.services.into_iter().filter(|s| s.runs_on(&props)).map(Started::from).collect();
             let libraries = secure::libraries()?;
             services::start(&services, libraries.as_deref())?;
-            keys::start(&keys::found(slot, libraries.as_deref())?.steps?)?;
+            keys::start(&keys::found(libraries.as_deref())?.steps?)?;
             loop {
                 std::thread::park();
             }
         }
         #[cfg(target_os = "android")]
         Cmd::Keys => {
-            for line in keys::describe(&keys::found(booted_slot()?, secure::libraries()?.as_deref())?.steps?) {
+            for line in keys::describe(&keys::found(secure::libraries()?.as_deref())?.steps?) {
                 println!("{line}");
             }
             Ok(())
@@ -566,20 +557,13 @@ fn main() -> Result<()> {
             // keys are read from the partitions again, as it read them;
             // where they do not show, it started none.
             let mut programs = cfg.services.clone();
-            match booted_slot().and_then(|slot| keys::found(slot, secure::libraries()?.as_deref())?.steps) {
+            match secure::libraries().and_then(|libraries| keys::found(libraries.as_deref())?.steps) {
                 Ok(steps) => programs.extend(keys::programs(&steps)),
                 Err(e) => eprintln!("the programs of the phone's keys are not known: {e:#}"),
             }
             ui::run(&cfg, &programs, &font, &mono, bcb::Request::default(), start, dump.as_deref(), None)
         }
     }
-}
-
-/// The slot the phone booted, or the one slot of a phone that is not A/B:
-/// its partitions carry no suffix, and super keeps its copy of the metadata
-/// first.
-fn booted_slot() -> Result<skyward_vab::Slot> {
-    Ok(skyward_vab::current_slot()?.unwrap_or(skyward_vab::Slot::A))
 }
 
 /// Ask init for the port's adb function and wait until it answers. The
@@ -631,14 +615,12 @@ fn bring_up_adb() -> Result<()> {
     Ok(())
 }
 
-fn lp(super_dev: &Path, slot: Option<u32>) -> Result<()> {
-    let slot = match slot {
-        Some(n) => n,
-        None => booted_slot()?.number(),
-    };
-    let md = skyward_lp::read(super_dev, slot)?;
+fn lp(super_dev: &Path) -> Result<()> {
+    // These phones keep super's first copy of the metadata, the one whose
+    // partitions carry no slot suffix.
+    let md = skyward_lp::read(super_dev, 0)?;
     let g = md.geometry;
-    println!("slot {slot}: version {}.{}, flags {:#x}", md.major_version, md.minor_version, md.header_flags);
+    println!("metadata: version {}.{}, flags {:#x}", md.major_version, md.minor_version, md.header_flags);
     println!(
         "geometry: {} metadata slots of {} bytes, logical block {} bytes",
         g.metadata_slot_count, g.metadata_max_size, g.logical_block_size
@@ -693,10 +675,10 @@ fn load_modules(cfg: &DeviceConfig, names: &[String]) -> Result<Vec<PathBuf>> {
 /// among the phone's partitions: where what the partitions say could not
 /// be made out, the phone's devices are up before that is said.
 #[cfg(target_os = "android")]
-fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Found>) -> Result<()> {
+fn bring_up(cfg: &DeviceConfig, found: Result<keys::Found>) -> Result<()> {
     let nodes = skyward_sys::ueventd::apply()?;
     skyward_sys::kmsg(&format!("{nodes} device nodes given the owner their phone describes"))?;
-    let props = skyward_info::installed_props(slot)?;
+    let props = skyward_info::installed_props()?;
     adopt_installed_version(&props)?;
     // The phone's init carries the build's properties in its property area
     // before it starts anything, and the recovery starts with its own
@@ -1036,18 +1018,18 @@ fn recovery() -> Result<()> {
         #[cfg(target_os = "android")]
         {
             use skyward_ui::app::Screen;
-            // fastbootd rewrites super, which it cannot do while the slot's
+            // fastbootd rewrites super, which it cannot do while the logical
             // partitions are mapped and mounted, so fastboot runs without
             // them and without what runs from them. So does work on whole
             // partitions the system asks for, as in Android's own recovery:
             // erasing them, which may take super with them, and undoing
-            // shared blocks, which writes to the slot's own.
+            // shared blocks, which writes to them.
             let mut programs = cfg.services.clone();
             if !matches!(request.work, bcb::Work::Fastboot | bcb::Work::WipeAb { .. } | bcb::Work::UnshareBlocks) {
                 // What the installed system's partitions bring up may fail on
                 // a phone the recovery was not built for; the pages stay
                 // usable either way, and the reason goes to the kernel log.
-                match prepare(&cfg, booted_slot()?) {
+                match prepare(&cfg) {
                     Ok(prepared) => programs.extend(prepared),
                     Err(e) => skyward_sys::kmsg(&format!("the phone's programs were not prepared: {e:#}"))?,
                 }
@@ -1074,14 +1056,14 @@ fn recovery() -> Result<()> {
     })
 }
 
-/// Map and mount the slot's partitions from super, then bring up what runs
+/// Map and mount the logical partitions from super, then bring up what runs
 /// from them, and give the programs the partitions name for the phone's
 /// keys, which the recovery keeps running from then on. Recovery has to
 /// stay usable when super cannot be mounted, as after it is wiped, so the
 /// reason goes to the kernel log instead.
 #[cfg(target_os = "android")]
-fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_config::Service>> {
-    match skyward_vab::mount_partitions(slot) {
+fn prepare(cfg: &DeviceConfig) -> Result<Vec<skyward_config::Service>> {
+    match skyward_vab::mount_partitions() {
         Ok(mounts) => {
             for d in &mounts.damaged {
                 skyward_sys::kmsg(&format!("super: {d}"))?;
@@ -1095,12 +1077,12 @@ fn prepare(cfg: &DeviceConfig, slot: skyward_vab::Slot) -> Result<Vec<skyward_co
             if let Err(e) = secure::start_directory() {
                 skyward_sys::kmsg(&format!("the service directory did not start: {e:#}"))?;
             }
-            let found = secure::libraries().and_then(|libraries| keys::found(slot, libraries.as_deref()));
+            let found = secure::libraries().and_then(|libraries| keys::found(libraries.as_deref()));
             let steps = found.as_ref().ok().and_then(|found| found.steps.as_deref().ok());
             let programs = steps.map(keys::programs).unwrap_or_default();
             // Without them the screen still shows and the keys still work,
             // so this reason goes to the kernel log as well.
-            if let Err(e) = bring_up(cfg, slot, found) {
+            if let Err(e) = bring_up(cfg, found) {
                 skyward_sys::kmsg(&format!("devices not brought up: {e:#}"))?;
             }
             Ok(programs)
@@ -1130,10 +1112,6 @@ fn info(config: &str) -> Result<()> {
     println!("battery       = {:?}", i.battery);
     println!("boot          = {:?}", i.boot);
     println!("recovery      = {}", skyward_info::VERSION);
-    match i.slot {
-        Some(s) => println!("current_slot  = {}", s.suffix()),
-        None => println!("current_slot  = (not A/B)"),
-    }
     let snap = i.snapshot;
     println!("snapshot      = {snap:?}");
     match snap {
@@ -1169,35 +1147,7 @@ fn identify(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn slot() -> Result<()> {
-    match skyward_vab::current_slot()? {
-        Some(s) => println!("{}", s.suffix()),
-        None => println!("(not A/B)"),
-    }
-    #[cfg(target_os = "android")]
-    {
-        use skyward_vab::boot::BootControl;
-        let (binder, hardware) = (skyward_binder::driver::Binder::open()?, skyward_binder::driver::Binder::hardware()?);
-        let opened = BootControl::open(&binder, &hardware);
-        match opened {
-            Ok(control) => {
-                let slots = control.slots()?;
-                println!("next {}", slots.active.suffix());
-                for slot in [skyward_vab::Slot::A, skyward_vab::Slot::B] {
-                    let k = slot.number() as usize;
-                    println!("{} bootable {} successful {}", slot.suffix(), slots.bootable[k], slots.successful[k]);
-                }
-                println!("update {:?}", control.merge_status()?);
-            }
-            Err(e) => println!("{e:#}"),
-        }
-    }
-    Ok(())
-}
-
 fn update() -> Result<()> {
-    let slot = booted_slot()?;
-    println!("standing {:?}", skyward_vab::standing(slot)?);
     for kind in ["snapshot", "snapshot-merge", "user"] {
         println!("target {kind} {:?}", skyward_block::dm::target_version(kind)?);
     }
@@ -1208,8 +1158,8 @@ fn update() -> Result<()> {
     let u = snaps.update()?;
     println!("state {:?} phase {:?} failure {:?}", snaps.state()?, u.merge_phase, u.merge_failure_code);
     println!("snapuserd {} userspace {} allocated {} total {} metadata {}", u.using_snapuserd, u.userspace_snapshots, u.sectors_allocated, u.total_sectors, u.metadata_sectors);
-    println!("from {:?}, {:?} for {}, built {:?}", snaps.source()?, snaps.side(slot)?, slot.suffix(), u.source_build_fingerprint);
-    println!("needed {}", snaps.needed(slot)?);
+    println!("built {:?}", u.source_build_fingerprint);
+    println!("needed {}", snaps.needed()?);
     for name in snaps.list()? {
         let s = snaps.status(&name)?;
         println!(

@@ -24,10 +24,10 @@ pub const FORMAT: u32 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Part {
-    /// The slot's boot images, and the partitions that check what the
-    /// phone starts.
+    /// The boot images, and the partitions that check what the phone
+    /// starts.
     Boot,
-    /// The slot's partitions in super.
+    /// The partitions in super.
     System,
     /// The data partition's files, all but internal storage.
     Data,
@@ -48,8 +48,6 @@ pub struct Manifest {
     pub device: String,
     /// When it was made, in Unix seconds.
     pub made: i64,
-    /// The slot it was made from, by its suffix.
-    pub slot: String,
     /// The system it was made from, as its version reads.
     pub system: Option<String>,
     /// With the data partition's files, the reference of the key the
@@ -64,7 +62,7 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub part: Part,
-    /// The partition's name without its slot's suffix, or `data`.
+    /// The partition's name, or `data`.
     pub name: String,
     #[serde(flatten)]
     pub stored: store::Stored,
@@ -114,7 +112,6 @@ mod tests {
             format: FORMAT,
             device: "p3q".into(),
             made: 1_792_561_872,
-            slot: "_b".into(),
             system: Some("G9980ZHSGHZB1".into()),
             data_key: Some("00112233445566778899aabbccddeeff".into()),
             items: vec![
@@ -127,5 +124,20 @@ mod tests {
         assert_eq!(m.parts(), [true, false, true, false]);
         assert_eq!(m.size(), 100_663_296 + 4_500_000_000);
         std::fs::remove_dir_all(&at).unwrap();
+    }
+
+    #[test]
+    fn a_manifest_written_with_a_slot_still_reads() {
+        // Backups made before the slot was dropped recorded which one they
+        // came from; the field that named it is simply passed over.
+        let text = r#"format = 1
+device = "p3q"
+made = 1_792_561_872
+slot = "_b"
+items = []
+"#;
+        let manifest: Manifest = toml::from_str(text).unwrap();
+        assert_eq!((manifest.device.as_str(), manifest.made), ("p3q", 1_792_561_872));
+        assert!(manifest.items.is_empty());
     }
 }

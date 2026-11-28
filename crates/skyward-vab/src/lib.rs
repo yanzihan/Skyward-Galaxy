@@ -4,93 +4,13 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-#[cfg(target_os = "android")]
-pub mod boot;
 mod partitions;
 pub mod snapshots;
 
 pub use partitions::{
-    check_merge, map_slot, map_whole, mount_one, mount_partitions, mount_point, mounted_partitions, release_one, release_partitions,
-    slot_bases, slot_sizes, snapshots_mapped, start_merge, unmap_slot, unmap_whole, unmount_one, unmount_partitions, Mounted, Mounts,
-    SlotMaps, Whole,
+    bases, map_partitions, map_whole, mount_one, mount_partitions, mount_point, mounted_partitions, release_one, release_partitions, sizes,
+    unmap_partitions, unmap_whole, unmount_one, unmount_partitions, Maps, Mounted, Mounts, Whole,
 };
-pub use snapshots::Merge;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
-    A,
-    B,
-}
-
-impl Slot {
-    pub fn suffix(self) -> &'static str {
-        match self {
-            Slot::A => "_a",
-            Slot::B => "_b",
-        }
-    }
-
-    pub fn letter(self) -> &'static str {
-        match self {
-            Slot::A => "A",
-            Slot::B => "B",
-        }
-    }
-
-    /// The slot's metadata copy in super.
-    pub fn number(self) -> u32 {
-        match self {
-            Slot::A => 0,
-            Slot::B => 1,
-        }
-    }
-
-    pub fn other(self) -> Slot {
-        match self {
-            Slot::A => Slot::B,
-            Slot::B => Slot::A,
-        }
-    }
-
-    pub fn from_suffix(s: &str) -> Option<Slot> {
-        match s {
-            "_a" => Some(Slot::A),
-            "_b" => Some(Slot::B),
-            _ => None,
-        }
-    }
-}
-
-/// What the phone's boot control holds of the slots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BootSlots {
-    /// The slot the bootloader starts next.
-    pub active: Slot,
-    /// Of each slot, A first: whether the bootloader may start it, and
-    /// whether its system has started fully since it was written.
-    pub bootable: [bool; 2],
-    pub successful: [bool; 2],
-}
-
-/// The booted slot: none, now that the service is for Samsung's A-only
-/// phones, whose partitions carry no slot suffix.
-pub fn current_slot() -> Result<Option<Slot>> {
-    Ok(None)
-}
-
-/// The slot to read or write: the booted one, and A where the phone has no
-/// slots. Such a phone keeps one set of partitions, and reading it as A
-/// names them as they are.
-pub fn booted_slot() -> Result<Slot> {
-    Ok(current_slot()?.unwrap_or(Slot::A))
-}
-
-/// The name `base` goes by on this phone: the bare name, as a phone that
-/// is not A/B names its partitions. The slot is kept in the signature for
-/// the callers that still carry one, and names nothing.
-pub fn partition_name(base: &str, _slot: Slot) -> Result<String> {
-    Ok(base.to_string())
-}
 
 /// Virtual A/B update phase as libsnapshot records it. Anything but `None`
 /// means dynamic partitions have live snapshots, and writing them would
@@ -112,11 +32,9 @@ pub enum SnapshotState {
 const METADATA: &str = "/metadata";
 const OTA_DIR: &str = "/metadata/ota";
 
-/// What libsnapshot keeps in its directory on /metadata: the update's state,
-/// and the slot it was installed from, written once the new slot's
-/// partitions are.
+/// libsnapshot's record of the update's state, in its directory on
+/// /metadata.
 const STATE: &str = "state";
-const SOURCE: &str = "snapshot-boot";
 
 /// libsnapshot's `SnapshotUpdateStatus` from snapshot.proto, every field of
 /// it, so that the state written back keeps all it held.
@@ -193,25 +111,12 @@ pub enum FailureCode {
     WrongMergeCountConsistencyCheck = 20,
 }
 
-/// Where an update stands, as the boot control keeps it for the bootloader,
-/// which will not erase or write the data partition, /metadata or super
-/// while an update's snapshots wait to be merged or are being merged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MergeStatus {
-    None = 0,
-    Unknown = 1,
-    /// The new slot's partitions are snapshots, waiting to be merged.
-    Snapshotted = 2,
-    Merging = 3,
-    Cancelled = 4,
-}
-
 /// Where an update stands, as libsnapshot names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, prost::Enumeration)]
 #[repr(i32)]
 pub enum UpdateState {
     None = 0,
-    /// The new slot's partitions are being written.
+    /// The update's partitions are being written.
     Initiated = 1,
     /// They are written, and wait for the system to start from them and
     /// confirm them.
@@ -239,35 +144,29 @@ impl UpdateState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Update {
     pub state: UpdateState,
-    /// The slot the update was installed from; `None` until the new slot's
-    /// partitions are written.
-    pub source: Option<Slot>,
 }
 
 /// Why erasing the data partition has to wait for an update. Erasing it
 /// erases /metadata too, where the update's snapshots are tracked: an update
-/// being merged into the slot the phone runs from leaves that slot half old
-/// and half new, and an update that slot runs on unconfirmed is lost with
-/// its snapshots. Android's own recovery merges the update first, or marks
-/// its slot unbootable; erasing here waits for the system to finish it.
+/// being merged into the partitions the phone runs from leaves them half old
+/// and half new, and an update they run unconfirmed is lost with its
+/// snapshots. Android's own recovery merges the update first, or marks its
+/// system unbootable; erasing here waits for the system to finish it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hold {
-    /// The slot the phone runs from got an update the system has not yet
-    /// confirmed.
+    /// An update waits for the system to confirm it.
     Unconfirmed,
     Merging,
     MergeFailed,
 }
 
 impl Update {
-    /// What keeps the data partition from being erased while the phone runs
-    /// from `current`, if anything. An update still being written, one the
-    /// phone left for the slot it came from, and one merged with only a
-    /// restart's cleaning up left go as Android's recovery lets them, with
-    /// /metadata.
-    pub fn holds_wipe(&self, current: Slot) -> Option<Hold> {
+    /// What keeps the data partition from being erased, if anything. An
+    /// update still being written, and one merged with only a restart's
+    /// cleaning up left, go as Android's recovery lets them, with /metadata.
+    pub fn holds_wipe(&self) -> Option<Hold> {
         match self.state {
-            UpdateState::Unverified if self.source.is_some_and(|source| source != current) => Some(Hold::Unconfirmed),
+            UpdateState::Unverified => Some(Hold::Unconfirmed),
             UpdateState::Merging => Some(Hold::Merging),
             UpdateState::MergeFailed => Some(Hold::MergeFailed),
             _ => None,
@@ -292,14 +191,7 @@ pub fn update() -> Result<Option<Update>> {
 }
 
 fn read_update(dir: &Path) -> Result<Update> {
-    let state = read_state(dir)?;
-    let path = dir.join(SOURCE);
-    let source = match fs::read_to_string(&path) {
-        Ok(suffix) => Some(Slot::from_suffix(suffix.trim()).with_context(|| format!("{} names the slot {suffix:?}", path.display()))?),
-        Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
-    };
-    Ok(Update { state, source })
+    Ok(Update { state: read_state(dir)? })
 }
 
 fn read_state(dir: &Path) -> Result<UpdateState> {
@@ -347,59 +239,6 @@ pub fn merge_outstanding() -> Result<bool> {
     Ok(snapshot_state()? != SnapshotState::None)
 }
 
-/// Where an update stands for the phone running from a slot, as a
-/// recovery shows it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Standing {
-    /// None waits to be merged.
-    None,
-    /// /metadata, where the update is tracked, cannot be read.
-    Unknown,
-    /// The system was writing it to the other slot, and has not finished.
-    Writing,
-    /// Written to the other slot; it merges once the system there has
-    /// started. A system's updater may leave having that slot start next
-    /// until it restarts the phone itself.
-    Installed(Slot),
-    /// Written to the slot the phone runs from, whose system has not
-    /// started all the way: it merges once it has, or here.
-    Waiting,
-    /// Its snapshots are compressed, which the system merges and a recovery
-    /// that does not run snapuserd does not.
-    Compressed,
-    /// Being merged, this share of the way, 0 to 1.
-    Merging(f64),
-    /// The merge stopped for this reason; it goes on when the snapshots are
-    /// next mapped.
-    Failed(FailureCode),
-    /// Merged, with what the update left cleaned up when the system next
-    /// starts.
-    Merged,
-}
-
-/// Where an update stands for the phone running from `current`.
-pub fn standing(current: Slot) -> Result<Standing> {
-    if !skyward_block::mount::is_mount_point(Path::new(METADATA))? {
-        return Ok(Standing::Unknown);
-    }
-    let Some(snaps) = snapshots::Snapshots::lock(false)? else { return Ok(Standing::None) };
-    let update = snaps.update()?;
-    Ok(match state_of(&update)? {
-        UpdateState::None | UpdateState::Cancelled => Standing::None,
-        UpdateState::Initiated => Standing::Writing,
-        UpdateState::Unverified => match snaps.side(current)? {
-            snapshots::Side::Target if update.using_snapuserd => Standing::Compressed,
-            snapshots::Side::Target => Standing::Waiting,
-            snapshots::Side::Source => Standing::Installed(current.other()),
-            snapshots::Side::Unknown => Standing::Writing,
-        },
-        UpdateState::Merging if update.using_snapuserd => Standing::Compressed,
-        UpdateState::Merging => Standing::Merging(snaps.progress()?),
-        UpdateState::MergeFailed => Standing::Failed(FailureCode::try_from(update.merge_failure_code).unwrap_or(FailureCode::Ok)),
-        UpdateState::MergeNeedsReboot | UpdateState::MergeCompleted => Standing::Merged,
-    })
-}
-
 /// Mount /metadata writable, to merge an update, or read-only again.
 pub fn metadata_writable(writable: bool) -> Result<()> {
     skyward_block::mount::remount_writable(Path::new(METADATA), writable)
@@ -408,16 +247,6 @@ pub fn metadata_writable(writable: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slot_round_trip() {
-        assert_eq!(Slot::from_suffix("_a"), Some(Slot::A));
-        assert_eq!(Slot::A.other(), Slot::B);
-        assert_eq!(Slot::B.suffix(), "_b");
-        assert_eq!(Slot::B.letter(), "B");
-        assert_eq!((Slot::A.number(), Slot::B.number()), (0, 1));
-        assert_eq!(Slot::from_suffix("_c"), None);
-    }
 
     fn encoded(state: UpdateState) -> Vec<u8> {
         UpdateStatus { state: state as i32, ..UpdateStatus::default() }.encode_to_vec()
@@ -484,36 +313,33 @@ mod tests {
     }
 
     #[test]
-    fn an_update_is_read_with_the_slot_it_came_from_once_that_is_written() {
+    fn an_update_is_read_with_its_state() {
         let dir = scratch("read");
-        assert_eq!(read_update(&dir).unwrap(), Update { state: UpdateState::None, source: None }, "no update yet");
+        assert_eq!(read_update(&dir).unwrap(), Update { state: UpdateState::None }, "no update yet");
         fs::write(dir.join(STATE), encoded(UpdateState::Initiated)).unwrap();
-        assert_eq!(read_update(&dir).unwrap(), Update { state: UpdateState::Initiated, source: None });
+        assert_eq!(read_update(&dir).unwrap(), Update { state: UpdateState::Initiated });
         fs::write(dir.join(STATE), encoded(UpdateState::Unverified)).unwrap();
-        fs::write(dir.join(SOURCE), "_a").unwrap();
-        assert_eq!(read_update(&dir).unwrap(), Update { state: UpdateState::Unverified, source: Some(Slot::A) });
-        fs::write(dir.join(SOURCE), "_c").unwrap();
-        assert!(read_update(&dir).is_err(), "a slot that is neither");
+        assert_eq!(read_update(&dir).unwrap(), Update { state: UpdateState::Unverified });
+        fs::write(dir.join(STATE), b"half-merged").unwrap();
+        assert!(read_update(&dir).is_err(), "a state libsnapshot never wrote");
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn erasing_waits_only_where_androids_recovery_has_to_merge_or_give_the_update_up() {
-        let update = |state, source| Update { state, source };
+        let update = |state| Update { state };
         let free = [
-            update(UpdateState::None, None),
-            update(UpdateState::Initiated, None),
-            update(UpdateState::Unverified, Some(Slot::B)),
-            update(UpdateState::Unverified, None),
-            update(UpdateState::MergeNeedsReboot, Some(Slot::A)),
-            update(UpdateState::MergeCompleted, Some(Slot::A)),
-            update(UpdateState::Cancelled, Some(Slot::A)),
+            update(UpdateState::None),
+            update(UpdateState::Initiated),
+            update(UpdateState::MergeNeedsReboot),
+            update(UpdateState::MergeCompleted),
+            update(UpdateState::Cancelled),
         ];
         for u in free {
-            assert_eq!(u.holds_wipe(Slot::B), None, "{u:?} from slot B");
+            assert_eq!(u.holds_wipe(), None, "{u:?}");
         }
-        assert_eq!(update(UpdateState::Unverified, Some(Slot::A)).holds_wipe(Slot::B), Some(Hold::Unconfirmed));
-        assert_eq!(update(UpdateState::Merging, Some(Slot::A)).holds_wipe(Slot::B), Some(Hold::Merging));
-        assert_eq!(update(UpdateState::MergeFailed, Some(Slot::A)).holds_wipe(Slot::B), Some(Hold::MergeFailed));
+        assert_eq!(update(UpdateState::Unverified).holds_wipe(), Some(Hold::Unconfirmed));
+        assert_eq!(update(UpdateState::Merging).holds_wipe(), Some(Hold::Merging));
+        assert_eq!(update(UpdateState::MergeFailed).holds_wipe(), Some(Hold::MergeFailed));
     }
 }

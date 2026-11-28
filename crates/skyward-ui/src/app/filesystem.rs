@@ -273,7 +273,7 @@ mod tests {
         assert!(!frame.back);
         assert!(
             frame.hits.iter().any(|h| h.action == Action::EnterRecovery),
-            "the recovery, which ran without the slot's partitions, brings them up to go on"
+            "the recovery, which ran without the logical partitions, brings them up to go on"
         );
     }
 }

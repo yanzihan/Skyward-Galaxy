@@ -53,9 +53,8 @@ const SYSTEM_CACHES: [&str; 3] = ["/data/system/package_cache", "/data/resource-
 
 /// Where ART keeps on the data partition what it compiles ahead of time:
 /// the system's own apps, what the ART module compiles for the boot
-/// classpath and the system server, and what is compiled for the slot an
-/// update was installed to. The system compiles all of it again as it
-/// needs it.
+/// classpath and the system server, and what an update compiled. The system
+/// compiles all of it again as it needs it.
 const ART_CACHES: [&str; 3] = ["/data/dalvik-cache", "/data/misc/apexdata/com.android.art/dalvik-cache", "/data/ota"];
 
 /// Where every Android phone keeps logs and dumps: crashes, programs that
@@ -201,7 +200,6 @@ pub fn factory_reset(reformat: Option<String>) -> Result<Plan, Stop> {
 /// /metadata that does not mount keeps track of no update to lose, and
 /// erasing makes it afresh.
 fn update_hold() -> Result<Option<Hold>> {
-    let Some(current) = skyward_vab::current_slot()? else { return Ok(None) };
     let at = Path::new(METADATA);
     if !mount::is_mount_point(at)? {
         let device = fstab::device(&first(METADATA)?)?;
@@ -210,7 +208,7 @@ fn update_hold() -> Result<Option<Hold>> {
             return Ok(None);
         }
     }
-    Ok(skyward_vab::update()?.and_then(|u| u.holds_wipe(current)))
+    Ok(skyward_vab::update()?.and_then(|u| u.holds_wipe()))
 }
 
 impl Plan {

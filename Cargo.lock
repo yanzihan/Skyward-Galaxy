@@ -2643,7 +2643,6 @@ dependencies = [
  "anyhow",
  "libc",
  "prost",
- "skyward-binder",
  "skyward-block",
  "skyward-lp",
 ]

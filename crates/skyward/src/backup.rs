@@ -7,7 +7,7 @@ use skyward_backup::store::{self, Reader, Stored, Writer};
 use skyward_backup::{Item, Manifest, Part, FORMAT};
 use skyward_block::{mount, BY_NAME};
 use skyward_files::{Cancelled, Ownership};
-use skyward_vab::{Slot, SnapshotState};
+use skyward_vab::SnapshotState;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -33,8 +33,8 @@ const DATA_KEY: &str = "/data/unencrypted/ref";
 /// file holds: its headers, and the end of its last block.
 const ENTRY_BYTES: u64 = 2048;
 
-/// The slot's partitions that start the phone and check what it starts, in
-/// the order a backup takes them: those the phone has.
+/// The partitions that start the phone and check what it starts, in the
+/// order a backup takes them: those the phone has.
 const BOOT: [&str; 8] = ["boot", "init_boot", "vendor_boot", "dtbo", "vbmeta", "vbmeta_system", "vbmeta_vendor", "recovery"];
 
 /// The order a restore writes the parts in: what starts the phone and what
@@ -109,8 +109,8 @@ pub struct RestoreTask {
     pub parts: [bool; 4],
     pub device: String,
     pub skipped: Vec<String>,
-    /// What has to happen before the slot's partitions in super are written
-    /// over, as before an update.
+    /// What has to happen before the partitions in super are written over,
+    /// as before an update.
     pub detach: skyward_install::Detach,
 }
 
@@ -125,8 +125,8 @@ pub enum Refusal {
     /// Too little room where the backup goes: the bytes it takes, and the
     /// bytes free.
     Room { needed: u64, free: u64 },
-    /// An update is in flight, and the slot's partitions in super are its
-    /// to change.
+    /// An update is in flight, and the partitions in super are its to
+    /// change.
     Update(SnapshotState),
     /// The backup was made on this other phone.
     OtherPhone(String),
@@ -236,7 +236,7 @@ impl Worker {
 enum Source {
     /// A partition of its own, at this device.
     Block(PathBuf),
-    /// One of the slot's partitions in super, by its base name.
+    /// One of the partitions in super, by its name.
     Logical(String),
     /// The data partition's files.
     Data,
@@ -302,8 +302,8 @@ fn free_bytes(path: &Path) -> Result<u64> {
     Ok(mount::space(there).with_context(|| format!("look at the room on {}", there.display()))?.available)
 }
 
-/// The slot's partitions in super are read or written whole only while no
-/// update is changing them.
+/// The partitions in super are read or written whole only while no update
+/// is changing them.
 fn no_update() -> Result<()> {
     let state = skyward_vab::snapshot_state()?;
     if state != SnapshotState::None {
@@ -313,9 +313,6 @@ fn no_update() -> Result<()> {
 }
 
 fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<PathBuf> {
-    // A phone that is not A/B keeps one set of partitions, and its backups
-    // are of those: the slot it reads as is A, and they carry no suffix.
-    let slot = skyward_vab::booted_slot()?;
     let [boot, system, data, efs] = t.parts;
     if system {
         no_update()?;
@@ -327,7 +324,7 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
     let mut needed = 0;
     if boot {
         for name in BOOT {
-            let device = partition(&skyward_vab::partition_name(name, slot)?);
+            let device = partition(name);
             if device.exists() {
                 let size = skyward_block::size_bytes(&device)?;
                 plan.push((Part::Boot, name.to_string(), Source::Block(device), size));
@@ -335,8 +332,8 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
         }
     }
     if system {
-        // A partition of the slot that holds nothing has nothing to keep.
-        for (base, size) in skyward_vab::slot_sizes(slot)?.into_iter().filter(|(_, size)| *size > 0) {
+        // A partition that holds nothing has nothing to keep.
+        for (base, size) in skyward_vab::sizes()?.into_iter().filter(|(_, size)| *size > 0) {
             plan.push((Part::System, base.clone(), Source::Logical(base), size));
         }
     }
@@ -382,7 +379,7 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
                     copy(&mut from, &mut writer, *size, cancel, &mut telling).with_context(|| format!("back up {name}"))?;
                 }
                 Source::Logical(base) => {
-                    let whole = skyward_vab::map_whole(slot, base, &format!("skyward-backup-{base}{}", slot.suffix()), true)?;
+                    let whole = skyward_vab::map_whole(base, &format!("skyward-backup-{base}"), true)?;
                     let copied = File::open(&whole.device)
                         .with_context(|| format!("open {}", whole.device.display()))
                         .and_then(|mut from| copy(&mut from, &mut writer, whole.size, cancel, &mut telling));
@@ -403,8 +400,7 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
             }
         }
         let data_key = if data { Some(data_key()?) } else { None };
-        let manifest =
-            Manifest { format: FORMAT, device: t.device.clone(), made: t.made, slot: slot.suffix().into(), system: t.system.clone(), data_key, items };
+        let manifest = Manifest { format: FORMAT, device: t.device.clone(), made: t.made, system: t.system.clone(), data_key, items };
         manifest.write(&folder, t.ownership)?;
         unsafe { libc::sync() };
         Ok(())
@@ -463,9 +459,6 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     if manifest.device != t.device {
         return Err(Refusal::OtherPhone(manifest.device).into());
     }
-    // As with backing up, a phone that is not A/B keeps one set of
-    // partitions, and a backup of them goes back into those.
-    let slot = skyward_vab::booted_slot()?;
     let mut items: Vec<&Item> = manifest.items.iter().filter(|i| t.parts[index(i.part)]).collect();
     ensure!(!items.is_empty(), "nothing chosen to restore is in the backup");
     items.sort_by_key(|i| RESTORE_ORDER.iter().position(|&p| p == i.part));
@@ -474,11 +467,11 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     if system || items.iter().any(|i| i.part == Part::Boot) {
         no_update()?;
     }
-    let sizes = if system { skyward_vab::slot_sizes(slot)? } else { Vec::new() };
+    let sizes = if system { skyward_vab::sizes()? } else { Vec::new() };
     for item in &items {
         match item.part {
             Part::Boot | Part::Efs => {
-                let device = target(item, slot)?;
+                let device = target(item)?;
                 ensure!(device.exists(), "the phone has no partition {}", device.display());
                 let size = skyward_block::size_bytes(&device)?;
                 ensure!(size == item.stored.size, "{} holds {size} bytes, and its backup {}", device.display(), item.stored.size);
@@ -503,13 +496,13 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
         check(&t.folder, &item.stored, cancel, &mut telling).with_context(|| format!("check {}", item.name))?;
     }
     for item in items.iter().filter(|i| matches!(i.part, Part::Boot | Part::Efs)) {
-        let device = target(item, slot)?;
+        let device = target(item)?;
         for point in mount::points_of(skyward_block::devnum(&device)?)? {
             mount::umount(&point).with_context(|| format!("{} is in use at {}", device.display(), point.display()))?;
         }
     }
     if system {
-        (t.detach)().context("take the slot's partitions off before writing over them")?;
+        (t.detach)().context("take the partitions off before writing over them")?;
     }
     // Once anything is written, the restore goes on to its end.
     let go_on = AtomicBool::new(false);
@@ -519,7 +512,7 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     for (k, item) in items.iter().enumerate() {
         match item.part {
             Part::Boot | Part::Efs => {
-                let device = target(item, slot)?;
+                let device = target(item)?;
                 // A partition the phone keeps read-only, as Samsung keeps
                 // vbmeta, cannot be written back: it stays as it is, and
                 // the rest of the restore goes on.
@@ -536,7 +529,7 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
             }
             Part::System => {
                 let mut telling = Telling::new(tell, k, item.stored.size * 2, false);
-                let whole = skyward_vab::map_whole(slot, &item.name, &format!("skyward-restore-{}{}", item.name, slot.suffix()), false)?;
+                let whole = skyward_vab::map_whole(&item.name, &format!("skyward-restore-{}", item.name), false)?;
                 let written = write_image(&whole.device, &t.folder, &item.stored, &mut telling);
                 skyward_vab::unmap_whole(&whole)?;
                 written?;
@@ -559,13 +552,10 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     Ok((unmade, readonly))
 }
 
-/// The partition a part of a backup goes back to, named as this phone
-/// names it: with the slot's suffix where it has slots, bare where not.
-fn target(item: &Item, slot: Slot) -> Result<PathBuf> {
-    Ok(match item.part {
-        Part::Efs => partition(&item.name),
-        _ => partition(&skyward_vab::partition_name(&item.name, slot)?),
-    })
+/// The partition a part of a backup goes back to, by the name the phone
+/// gives it.
+fn target(item: &Item) -> Result<PathBuf> {
+    Ok(partition(&item.name))
 }
 
 /// Write a part's image to the partition at `device`, then read it back

@@ -6,8 +6,8 @@ use super::*;
 
 impl App {
     /// What the status bar shows, its clock reading `clock`: the battery,
-    /// the network joined, the data partition's lock, the slot the system
-    /// runs from, and the battery's temperature.
+    /// the network joined, the data partition's lock, and the battery's
+    /// temperature.
     pub fn bar<'a>(&self, clock: &'a str, info: &DeviceInfo) -> Bar<'a> {
         let battery = info.battery.as_ref();
         Bar {
@@ -19,7 +19,6 @@ impl App {
                 Data::Open => Some(true),
                 Data::Closed | Data::Opening | Data::Failed(_) | Data::Locked { .. } => Some(false),
             },
-            slot: info.slot.map(Slot::letter),
             temp: battery.and_then(|b| b.temp),
         }
     }
@@ -915,11 +914,11 @@ mod tests {
     }
 
     #[test]
-    fn the_status_bar_carries_the_slot_the_data_partitions_lock_and_the_temperature() {
-        let i = DeviceInfo { slot: Some(Slot::B), battery: Some(battery_at(64, Charge::Charging)), ..info() };
+    fn the_status_bar_carries_the_data_partitions_lock_and_the_temperature() {
+        let i = DeviceInfo { battery: Some(battery_at(64, Charge::Charging)), ..info() };
         let mut app = App::new(Screen::Home, W, H, PPD);
         let bar = app.bar("12:00", &i);
-        assert_eq!((bar.slot, bar.temp, bar.battery), (Some("B"), Some(352), Some((64, Some(Bolt::Charging)))), "the temperature to the tenth");
+        assert_eq!((bar.temp, bar.battery), (Some(352), Some((64, Some(Bolt::Charging)))), "the temperature to the tenth");
         let quick = DeviceInfo { battery: Some(skyward_info::Battery { quick: true, ..battery_at(64, Charge::Charging) }), ..info() };
         assert_eq!(app.bar("12:00", &quick).battery, Some((64, Some(Bolt::Quick))), "a quick charger draws the stock bar's quick bolt");
         let out = DeviceInfo { battery: Some(battery_at(64, Charge::Discharging)), ..info() };
@@ -932,7 +931,7 @@ mod tests {
         assert_eq!(lock(&mut app, Data::Open), Some(true));
         assert_eq!(lock(&mut app, Data::Erased), None, "nothing to open once wiped");
         let none = app.bar("12:00", &info());
-        assert_eq!((none.slot, none.temp), (None, None), "a phone without slots or a fuel gauge");
+        assert_eq!(none.temp, None, "a phone without a fuel gauge");
     }
 
     #[test]

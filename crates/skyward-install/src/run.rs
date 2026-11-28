@@ -19,7 +19,7 @@ use crate::{Command, Event, Failure, Options, Outcome, Reflash, Refusal, Stage, 
 use anyhow::{anyhow, bail, ensure, Context as _, Result};
 use skyward_sys::worker::{Teller, Worker};
 use skyward_sys::{kmsg, prop};
-use skyward_vab::{Slot, SlotMaps, SnapshotState};
+use skyward_vab::{Maps, SnapshotState};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
@@ -134,11 +134,11 @@ impl Installer {
         self.worker.events()
     }
 
-    /// Write the image the installer holds to `partition` in `slots`.
-    pub fn flash(&self, partition: &'static str, slots: Vec<Slot>) {
+    /// Write the image the installer holds to `partition`.
+    pub fn flash(&self, partition: &'static str) {
         // Only a finished installer stops listening, and then there is
         // nothing left to write.
-        let _ = self.commands.send(Command::Flash { partition, slots });
+        let _ = self.commands.send(Command::Flash { partition });
     }
 
     /// Install the update the installer holds.
@@ -482,11 +482,7 @@ fn describe(package: &Package) -> String {
 }
 
 fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Result<Done> {
-    // Read as the booted slot, which is A where the phone has none: the
-    // package itself says whether it is for such a phone, and is refused
-    // with that reason rather than a bare one about slots.
-    let slot = skyward_vab::booted_slot()?;
-    if let Err(refusal) = package::check(update, &phone(slot)?) {
+    if let Err(refusal) = package::check(update, &phone()?) {
         return Ok(Done::Decided(Outcome::Refused(refusal)));
     }
     if let Some(refusal) = short_of_charge(ctx.origin)? {
@@ -511,7 +507,7 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
         }
     }
     ctx.send(Event::Installing { version });
-    let kept = hold(ctx, slot)?;
+    let kept = hold(ctx)?;
     detach_once(ctx)?;
     // update_engine mounts /metadata itself, as in the stock recovery, keeps
     // the update's state there, and unmounts it when done. The recovery
@@ -527,47 +523,46 @@ fn update_system<S>(ctx: &mut Context, mount: &Mount<S>, update: &Update) -> Res
     Ok(match code? {
         0 => {
             if let Some(kept) = &kept {
-                reflash(ctx, kept, Ok(slot.other()));
+                reflash(ctx, kept);
             }
-            Done::Decided(Outcome::Installed { slot: slot.other(), wipe })
+            Done::Decided(Outcome::Installed { wipe })
         }
         code => Done::Engine(code),
     })
 }
 
 /// This recovery, held before an install writes, when the screen asked to
-/// keep it in the recovery partitions; none when it was started without
+/// keep it in the recovery partition; none when it was started without
 /// being flashed.
-fn hold(ctx: &Context, current: Slot) -> Result<Option<Kept>> {
+fn hold(ctx: &Context) -> Result<Option<Kept>> {
     if !ctx.options.keep {
         return Ok(None);
     }
-    let kept = Kept::hold(Path::new(skyward_block::BY_NAME), current).context("hold this recovery from its partition")?;
+    let kept = Kept::hold(Path::new(skyward_block::BY_NAME)).context("hold this recovery from its partition")?;
     if kept.is_none() {
         let _ = kmsg("install: the recovery partition does not hold Skyward, so there is none to keep");
     }
     Ok(kept)
 }
 
-/// Write this recovery back into the recovery partitions the install wrote
-/// over and into that of `next`, the slot that starts next, telling the
-/// screen how far it is and then how it went.
-fn reflash(ctx: &Context, kept: &Kept, next: Result<Slot>) {
-    let slots = match next.and_then(|next| kept.wanted(next)) {
-        Ok(slots) if slots.is_empty() => return,
-        Ok(slots) => slots,
+/// Write this recovery back into the recovery partition the install wrote
+/// over, telling the screen how far it is and then how it went.
+fn reflash(ctx: &Context, kept: &Kept) {
+    match kept.wanted() {
+        Ok(true) => {}
+        Ok(false) => return,
         Err(e) => return ctx.send(Event::Reflashed(Reflash::Failed(format!("{e:#}")))),
-    };
+    }
     let mut told: Option<Instant> = None;
-    let written = kept.write(&slots, &mut |done, total| {
+    let written = kept.write(&mut |done, total| {
         if done == total || told.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY) {
             ctx.send(Event::Progress(Stage::Reflashing { done, total }));
             told = Some(Instant::now());
         }
     });
-    let _ = kmsg(&format!("install: this recovery written back to {slots:?}: {written:?}"));
+    let _ = kmsg(&format!("install: this recovery written back: {written:?}"));
     ctx.send(Event::Reflashed(match written {
-        Ok(()) => Reflash::Written(slots),
+        Ok(()) => Reflash::Written,
         Err(e) => Reflash::Failed(format!("{e:#}")),
     }));
 }
@@ -581,8 +576,8 @@ fn remount_metadata() -> Result<()> {
 }
 
 /// The phone, and the system on it as its mounted partitions tell.
-fn phone(slot: Slot) -> Result<Phone> {
-    let props = skyward_info::installed_props(slot)?;
+fn phone() -> Result<Phone> {
+    let props = skyward_info::installed_props()?;
     let installed = match (props.get("ro.build.date.utc"), props.get("ro.build.version.security_patch")) {
         (Some(time), Some(patch)) => Some(Build {
             timestamp: time.parse().with_context(|| format!("ro.build.date.utc {time:?}"))?,
@@ -722,22 +717,12 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
         return Ok(Done::Decided(Outcome::Refused(Refusal::NoPartition)));
     }
     ctx.send(Event::Image { kind, size, partitions: partitions.clone() });
-    let (partition, slots) = match ctx.commands.recv() {
-        Ok(Command::Flash { partition, slots }) => (partition, slots),
+    let partition = match ctx.commands.recv() {
+        Ok(Command::Flash { partition }) => partition,
         Ok(Command::Cancel) | Err(_) => return Ok(Done::Decided(Outcome::Cancelled)),
         Ok(other) => bail!("an image waiting for its partition was told {other:?}"),
     };
     ensure!(partitions.contains(&partition), "{partition} is not among {partitions:?}");
-    // A phone that is not A/B keeps one set of partitions: what is written
-    // is the booted slot's, whatever the screen offered.
-    let slot = skyward_vab::booted_slot()?;
-    let slots = match kind {
-        ImageKind::Logical | ImageKind::Super => vec![slot],
-        _ => {
-            ensure!(!slots.is_empty(), "no slot chosen for {partition}");
-            slots
-        }
-    };
     let mut file = BufReader::with_capacity(1 << 20, File::open(fuse::PACKAGE).context("open the package")?);
     let mut told: Option<Instant> = None;
     let mut progress = |done: u64, total: u64| {
@@ -768,7 +753,7 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             // they read the blocks the image is about to overwrite, and
             // what runs from them (the recovery's key services keep the
             // installed system's libraries open) holds them busy.
-            skyward_vab::release_partitions(slot, &[]).context("unmount the slot's partitions")?;
+            skyward_vab::release_partitions(&[]).context("unmount the mapped partitions")?;
             file = BufReader::with_capacity(1 << 20, File::open(fuse::PACKAGE).context("open the package")?);
             let (_, source) = image::opened(file).context("read the image")?;
             image::flash_plain(source, len, &[device], &mut progress)?;
@@ -780,8 +765,8 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             // from it: its own mapping would otherwise read the blocks as
             // the old ones, and the mount cannot go while a program holds
             // it.
-            skyward_vab::release_one(slot, partition).with_context(|| format!("unmount {partition}"))?;
-            let whole = skyward_vab::map_whole(slot, partition, &format!("skyward-flash-{partition}"), false)?;
+            skyward_vab::release_one(partition).with_context(|| format!("unmount {partition}"))?;
+            let whole = skyward_vab::map_whole(partition, &format!("skyward-flash-{partition}"), false)?;
             let (len, source) = image::opened(file).context("read the image")?;
             let written = image::flash_plain(source, len, std::slice::from_ref(&whole.device), &mut progress);
             let unmapped = skyward_vab::unmap_whole(&whole);
@@ -789,17 +774,17 @@ fn flash_image(ctx: &Context, kind: ImageKind, size: u64) -> Result<Done> {
             unmapped?;
         }
         _ => {
-            let devices: Vec<_> = slots.iter().map(|&slot| image::device(dir, partition, slot)).collect();
-            image::flash(&mut file, size, &devices, &mut progress)?;
+            let device = image::device(dir, partition);
+            image::flash(&mut file, size, std::slice::from_ref(&device), &mut progress)?;
         }
     }
-    Ok(Done::Decided(Outcome::Flashed { partition, slots }))
+    Ok(Done::Decided(Outcome::Flashed { partition }))
 }
 
 /// Run the install script of the zip being served, `size` bytes, once the
 /// user agrees, or at once where the system asked for it, as Android's
 /// recovery runs one, among what the recoveries such scripts are written
-/// for give them: their shell at /sbin, and the slot's partitions mapped
+/// for give them: their shell at /sbin, and the partitions in super mapped
 /// writable and unmounted. Where the screen asked for it, the zip is first
 /// checked to be signed with one of the phone's update keys.
 fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
@@ -828,20 +813,17 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
             Ok(other) => bail!("a script waiting to be agreed to was told {other:?}"),
         }
     }
-    // A phone without slots has one boot set; A is only the name this
-    // code gives it, and the partition names carry no suffix.
-    let slot = skyward_vab::current_slot()?.unwrap_or(skyward_vab::Slot::A);
     extract_script()?;
     shell_at_sbin()?;
-    let kept = hold(ctx, slot)?;
+    let kept = hold(ctx)?;
     detach_once(ctx)?;
-    // While an update is in flight, the slot's partitions in super are its
-    // and stay unmapped.
+    // While an update is in flight, the partitions in super are its and
+    // stay unmapped.
     let mapped = match skyward_vab::snapshot_state()? {
-        SnapshotState::None => skyward_vab::map_slot(slot)?,
+        SnapshotState::None => skyward_vab::map_partitions()?,
         state => {
-            let _ = kmsg(&format!("install: the slot's partitions stay unmapped while an update is in flight ({state:?})"));
-            SlotMaps::default()
+            let _ = kmsg(&format!("install: the partitions stay unmapped while an update is in flight ({state:?})"));
+            Maps::default()
         }
     };
     let mounted = skyward_block::mount::mount_ids()?;
@@ -850,16 +832,9 @@ fn run_script(ctx: &mut Context, size: u64) -> Result<Done> {
         let _ = kmsg(&format!("install: not all the script left behind was taken away: {e:#}"));
     }
     // What the script wrote over goes back however it ended, and so does
-    // the recovery of the slot that starts next, which a package that
-    // installs to the other slot switches to. A phone with no slots has
-    // the single recovery partition it runs from, A.
+    // the recovery partition it may have written over.
     if let Some(kept) = &kept {
-        let next = match skyward_vab::current_slot() {
-            Ok(Some(_)) => skyward_vab::boot::next_slot().context("ask which slot starts next"),
-            Ok(None) => Ok(Slot::A),
-            Err(e) => Err(e),
-        };
-        reflash(ctx, kept, next);
+        reflash(ctx, kept);
     }
     let (code, wipe_cache) = ran?;
     Ok(Done::Script { code, wipe_cache })
@@ -1092,15 +1067,14 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
 }
 
 /// Take away what the script mounted and left mounted, the latest first,
-/// and undo how the slot's partitions were mapped for it; and mount
-/// /metadata again as the recovery keeps it, for a script that took it
-/// away.
-fn clean_up(before: &[(i32, PathBuf)], mapped: &SlotMaps) -> Result<()> {
+/// and undo how the partitions were mapped for it; and mount /metadata
+/// again as the recovery keeps it, for a script that took it away.
+fn clean_up(before: &[(i32, PathBuf)], mapped: &Maps) -> Result<()> {
     let kept: HashSet<i32> = before.iter().map(|(id, _)| *id).collect();
     for (_, point) in skyward_block::mount::mount_ids()?.into_iter().rev().filter(|(id, _)| !kept.contains(id)) {
         skyward_block::mount::umount_detach(&point)?;
     }
-    skyward_vab::unmap_slot(mapped)?;
+    skyward_vab::unmap_partitions(mapped)?;
     remount_metadata()
 }
 

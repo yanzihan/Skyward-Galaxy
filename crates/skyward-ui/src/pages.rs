@@ -155,7 +155,6 @@ const ABOUT: Text = ["关于本机", "關於手機", "About phone"];
 const SPECS: Text = ["全部参数与信息", "全部規格與資訊", "All specs"];
 const LOGS: Text = ["导出日志", "匯出記錄", "Export logs"];
 const SCREEN_TIMEOUT: Text = ["息屏时间", "螢幕自動關閉", "Screen timeout"];
-const UPDATE: Text = ["系统更新", "系統更新", "System update"];
 const SKYWARD_UPDATE: Text = ["Skyward 更新", "Skyward 更新", "Skyward update"];
 const FILES: Text = ["文件管理", "檔案管理", "File manager"];
 const TERMINAL: Text = ["终端", "終端機", "Terminal"];
@@ -199,7 +198,7 @@ fn hits(rects: &[Rect], actions: &[Action]) -> Vec<Hit> {
 
 /// Recovery home, laid out like the Settings root: title, search, a device
 /// card, then grouped entries. The status bar carries the readings: the
-/// slot, the data partition's lock and the battery's temperature.
+/// data partition's lock and the battery's temperature.
 pub fn home(cx: &Ctx) -> Frame {
     let (t, f, i, l) = (cx.t, cx.f, cx.info, cx.state.lang);
     let mut c = long_page(cx);
@@ -347,7 +346,7 @@ fn skyward_value(cx: &Ctx) -> Option<&'static str> {
         return Some(l.pick(["正在更新", "正在更新", "Updating"]));
     }
     match (s.skyward_newest(), &s.skyward_job) {
-        (_, Some(SkywardJob { outcome: Some(SkywardEnd::Updated(_)), .. })) => Some(l.pick(["已更新", "已更新", "Updated"])),
+        (_, Some(SkywardJob { outcome: Some(SkywardEnd::Updated), .. })) => Some(l.pick(["已更新", "已更新", "Updated"])),
         (Some(n), _) if n.newer && n.build.is_some() => Some(l.pick(["有新版本", "有新版本", "New version"])),
         _ => None,
     }
@@ -380,7 +379,7 @@ pub fn screen_off(cx: &Ctx) -> Frame {
     Frame::new(t, c, hits(&times.rows, &picks), l.pick(SCREEN_TIMEOUT), top)
 }
 
-/// Mount manager: the slot's partitions, each with a switch to mount it
+/// Mount manager: the logical partitions, each with a switch to mount it
 /// read-only or unmount it; one that programs are using says which, and
 /// stays.
 pub fn mount(cx: &Ctx) -> Frame {
@@ -429,18 +428,9 @@ pub fn mount(cx: &Ctx) -> Frame {
                 Some(failure) => widgets::footnote(&mut c, t, f, list.bottom, &fmt::mount_failure(l, failure)),
                 None => list.bottom,
             };
-            let about = match cx.info.slot.map(|s| s.letter()) {
-                Some(slot) => tr!(
-                    l,
-                    "仅显示当前槽位 {slot} 在 super 中的分区，挂载后均为只读。",
-                    "僅顯示目前槽位 {slot} 在 super 中的分割區，掛載後均為唯讀。",
-                    "Only the current slot {slot}'s partitions in super show here, all mounted read-only."
-                ),
-                None => l
-                    .pick(["仅显示 super 中的分区，挂载后均为只读。", "僅顯示 super 中的分割區，掛載後均為唯讀。", "Only partitions in super show here, all mounted read-only."])
-                    .into(),
-            };
-            widgets::footnote(&mut c, t, f, y, &about)
+            let about = l
+                .pick(["仅显示 super 中的分区，挂载后均为只读。", "僅顯示 super 中的分割區，掛載後均為唯讀。", "Only partitions in super show here, all mounted read-only."]);
+            widgets::footnote(&mut c, t, f, y, about)
         }
     };
 
@@ -484,7 +474,6 @@ const SKYWARD_AUTHOR: Text = ["Skyward 作者", "Skyward 作者", "Skyward autho
 const MAINTAINER: Text = ["Skyward-Galaxy 维护者", "Skyward-Galaxy 維護者", "Skyward-Galaxy maintainer"];
 const ANDROID_VERSION: Text = ["Android 版本", "Android 版本", "Android version"];
 const FIRMWARE: Text = ["固件版本", "韌體版本", "Firmware version"];
-const CURRENT_SLOT: Text = ["当前槽位", "目前槽位", "Current slot"];
 const DATA_PART: Text = ["data 分区", "data 分割區", "data partition"];
 
 /// The phone's processor by its marketing name in `l`, from the phone's
@@ -591,10 +580,6 @@ pub fn specs(cx: &Ctx) -> Frame {
     ]);
 
     let mut boot = Vec::new();
-    if let Some(s) = i.slot {
-        boot.push((l.pick(CURRENT_SLOT), s.letter().to_string()));
-        boot.push((l.pick(UPDATE), fmt::snapshot(l, &i.snapshot).to_string()));
-    }
     if let Some(unlocked) = i.boot.unlocked {
         let state = if unlocked { ["已解锁", "已解鎖", "Unlocked"] } else { ["已锁定", "已鎖定", "Locked"] };
         boot.push(("Bootloader", l.pick(state).to_string()));
@@ -761,7 +746,7 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
     Frame { header: false, pattern, ..Frame::new(t, c, out, l.pick(DECRYPT), 0.0) }
 }
 
-/// What a slot is shown as where the boot control could not be read.
+/// What something that could not be read is shown as.
 const UNREADABLE: Text = ["无法读取", "無法讀取", "Unreadable"];
 
 /// Reboot target picker with a swipe-to-confirm control.
@@ -805,11 +790,6 @@ pub fn install(cx: &Ctx) -> Frame {
     if let Some(p) = &i.security_patch {
         facts.push((l.pick(SECURITY_PATCH), fmt::patch(l, p)));
     }
-    if let Some(s) = i.slot {
-        let (slot, other) = (s.letter(), s.other().letter());
-        let detail = tr!(l, "{slot}，系统更新将安装到槽位 {other}", "{slot}，系統更新將安裝到槽位 {other}", "{slot}, and a system update installs to slot {other}");
-        facts.push((l.pick(CURRENT_SLOT), detail));
-    }
     let ways = l.pick(["安装方式", "安裝方式", "Ways to install"]);
     let y = if facts.is_empty() {
         widgets::section_first(&mut c, t, f, top, ways)
@@ -849,11 +829,11 @@ pub fn install(cx: &Ctx) -> Frame {
     let methods = widgets::list(&mut c, t, f, y, &rows);
     let from_usb = Action::Open(Screen::Choose(Place::UsbDrive));
     let mut out = hits(&methods.rows[methods.rows.len() - 3..], &[from_storage, from_usb, Action::Sideload]);
-    // A phone that can hold a second system installs one from here too.
+    // A full OTA package installs from here too.
     let what = l.pick([
-        "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。系统更新将安装到另一个槽位，重启后从该槽位启动。选择文件时仅列出文件夹以及 .zip、.img 文件。",
-        "支援安裝 A/B 完整更新檔和帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。系統更新將安裝到另一個槽位，重新啟動後從該槽位啟動。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
-        "Installs A/B full OTA packages and flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. A system update installs to the other slot, which starts after a reboot. Choosing a file lists only folders and .zip and .img files.",
+        "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。选择文件时仅列出文件夹以及 .zip、.img 文件。",
+        "支援安裝 A/B 完整更新檔和帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
+        "Installs A/B full OTA packages and flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. Choosing a file lists only folders and .zip and .img files.",
     ]);
     let y = widgets::footnote(&mut c, t, f, methods.bottom, what);
     let y = widgets::section(&mut c, t, f, y, l.pick(["选项", "選項", "Options"]));
@@ -960,16 +940,13 @@ fn reflashed(c: &mut Canvas, cx: &Ctx, y: f32) -> f32 {
     let (t, f, l) = (cx.t, cx.f, cx.state.lang);
     match &cx.state.reflash {
         None => y,
-        Some(Reflash::Written(written)) => {
-            let slots = fmt::slots(l, written);
-            let said = match (l, written.len()) {
-                (Lang::En, 1) => format!("Skyward went back into {slots}'s recovery partition."),
-                _ => tr!(l, "已将 Skyward 重新刷入{slots} 的 recovery 分区。", "已將 Skyward 重新刷入{slots} 的 recovery 分割區。", "Skyward went back into the recovery partitions of {slots}."),
-            };
-            widgets::footnote(c, t, f, y, &said)
+        Some(Reflash::Written) => {
+            let said =
+                l.pick(["已将 Skyward 重新刷入 recovery 分区。", "已將 Skyward 重新刷入 recovery 分割區。", "Skyward went back into the recovery partition."]);
+            widgets::footnote(c, t, f, y, said)
         }
         Some(Reflash::Failed(why)) => {
-            let note = l.pick(["未能将 Skyward 重新刷入 recovery 分区。", "無法將 Skyward 重新刷入 recovery 分割區。", "Couldn't flash Skyward back into the recovery partitions."]);
+            let note = l.pick(["未能将 Skyward 重新刷入 recovery 分区。", "無法將 Skyward 重新刷入 recovery 分割區。", "Couldn't flash Skyward back into the recovery partition."]);
             let y = widgets::footnote(c, t, f, y, note);
             widgets::footnote(c, t, f, y, why)
         }
@@ -1161,16 +1138,8 @@ pub fn installing(cx: &Ctx) -> Frame {
                     Some(v) => tr!(l, "安装 {v}", "安裝 {v}", "Install {v}"),
                     None => l.pick(["安装系统更新", "安裝系統更新", "Install the system update"]).into(),
                 };
-                let detail = match i.slot.map(|s| s.other().letter()) {
-                    Some(slot) => tr!(
-                        l,
-                        "新系统将安装到槽位 {slot}，重启后将从该槽位启动。",
-                        "新系統將安裝到槽位 {slot}，重新啟動後將從該槽位啟動。",
-                        "The new system installs to slot {slot}, which starts after a reboot."
-                    ),
-                    None => l.pick(["重启后将从新系统启动。", "重新啟動後將從新系統啟動。", "The new system starts after a reboot."]).into(),
-                };
-                (title, GREEN, Icon::Install, detail, Confirm::Install)
+                let detail = l.pick(["重启后将从新系统启动。", "重新啟動後將從新系統啟動。", "The new system starts after a reboot."]);
+                (title, GREEN, Icon::Install, detail.into(), Confirm::Install)
             };
             let y = widgets::list(&mut c, t, f, top, &[standing(&title, color, icon, &detail)]).bottom;
             let (label, danger) = confirm_label(which, cx.state);
@@ -1187,11 +1156,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let (detail, done) = update_stage(l, stage.as_ref());
             let y = widgets::progress_card(&mut c, t, f, top, &title, &detail, done);
             let until = until_installed(l, s.source);
-            let note = match i.slot.map(|s| s.other().letter()) {
-                Some(slot) => tr!(l, "{until}新系统将安装到槽位 {slot}。", "{until}新系統將安裝到槽位 {slot}。", "{until} The new system installs to slot {slot}."),
-                None => until.to_string(),
-            };
-            let y = widgets::footnote(&mut c, t, f, y, &note);
+            let y = widgets::footnote(&mut c, t, f, y, until);
             if *overwriting {
                 let note = l.pick([
                     "正在覆盖当前系统，安装完成前重启将无法进入系统。",
@@ -1345,23 +1310,16 @@ fn finished(
     let installed = l.pick(["安装成功", "安裝成功", "Installed"]);
     let nothing_written = l.pick(["未写入任何内容。", "未寫入任何內容。", "Nothing was written."]);
     match outcome {
-        Outcome::Installed { slot, .. } => {
-            let slot = slot.letter();
-            let detail = tr!(
-                l,
-                "新系统已安装到槽位 {slot}，重启后将从该槽位启动。",
-                "新系統已安裝到槽位 {slot}，重新啟動後將從該槽位啟動。",
-                "The new system is installed to slot {slot}, which starts after a reboot."
-            );
-            let y = widgets::list(c, t, f, top, &[standing(installed, GREEN, Icon::Install, &detail)]).bottom;
+        Outcome::Installed { .. } => {
+            let detail = l.pick(["新系统已安装，重启后将启动新系统。", "新系統已安裝，重新啟動後將啟動新系統。", "The new system is installed and starts after a reboot."]);
+            let y = widgets::list(c, t, f, top, &[standing(installed, GREEN, Icon::Install, detail)]).bottom;
             let next = widgets::list(c, t, f, y + gap, &[restart]);
             out.extend(hits(&next.rows, &[Action::RebootTo(Target::System)]));
             let y = reflashed(c, cx, next.bottom);
             afterwards_of(c, cx, y, true)
         }
-        Outcome::Flashed { partition, slots } => {
-            let slots = fmt::slots(l, slots);
-            let detail = tr!(l, "{partition} 已刷入{slots}。", "{partition} 已刷入{slots}。", "Flashed to {partition} in {slots}.");
+        Outcome::Flashed { partition } => {
+            let detail = tr!(l, "{partition} 已刷入。", "{partition} 已刷入。", "Flashed to {partition}.");
             let y = widgets::list(c, t, f, top, &[standing(l.pick(["刷入成功", "刷入成功", "Flashed"]), GREEN, Icon::Install, &detail)]).bottom;
             let mut rows = vec![restart];
             let mut acts = vec![Action::RebootTo(Target::System)];
@@ -1661,7 +1619,7 @@ pub fn backup(cx: &Ctx) -> Frame {
     let mut out = Vec::new();
     let top = t.m.content_top;
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["备份内容", "備份內容", "Contents"]));
-    let system = fmt::snapshot_backup_note(l, &i.snapshot).unwrap_or(l.pick(["当前槽位在 super 中的分区", "目前槽位在 super 中的分割區", "The current slot's partitions in super"]));
+    let system = fmt::snapshot_backup_note(l, &i.snapshot).unwrap_or(l.pick(["super 中的分区", "super 中的分割區", "The partitions in super"]));
     let data = l.pick(match s.data == Data::Open {
         true => ["应用、账户和设置，不包括内部存储、锁屏密码和指纹", "應用程式、帳戶和設定，不包括內部儲存空間、螢幕鎖定密碼和指紋", "Apps, accounts and settings, without internal storage, the screen lock or fingerprints"],
         false => [
@@ -1779,9 +1737,6 @@ pub fn restore_backup(cx: &Ctx) -> Frame {
             ];
             if let Some(system) = &held.system {
                 facts.push((l.pick(["系统版本", "系統版本", "System version"]), system.clone()));
-            }
-            if let Some(slot) = held.slot {
-                facts.push((l.pick(["槽位", "槽位", "Slot"]), slot.letter().to_string()));
             }
             let y = widgets::info_card(&mut c, t, f, top, &facts);
             if held.device != i.codename {
@@ -2375,7 +2330,7 @@ pub fn part_work(cx: &Ctx) -> Frame {
     match (&work.outcome, work.asked) {
         (None, _) => {}
         (Some(_), true) if !short => {}
-        // The system's work ran without the slot's partitions, which going
+        // The system's work ran without the logical partitions, which going
         // on in the recovery brings up first, as leaving fastboot does.
         (Some(_), true) => {
             let below = widgets::section(&mut c, t, f, y, l.pick(ACTIONS));
@@ -2440,13 +2395,9 @@ pub fn skyward_update(cx: &Ctx) -> Frame {
         l.pick([
             "新版本从 GitHub 下载，校验 SHA-256 后写入 recovery 分区，不会改动系统和用户数据。",
             "新版本從 GitHub 下載，驗證 SHA-256 後寫入 recovery 分割區，不會改動系統和使用者資料。",
-            "The new version is downloaded from GitHub and goes into the recovery partitions once its SHA-256 checks out. The system and user data are left as they are.",
+            "The new version is downloaded from GitHub and goes into the recovery partition once its SHA-256 checks out. The system and user data are left as they are.",
         ]),
-        l.pick([
-            "新版本将写入下次启动所用槽位的 recovery 分区；另一个槽位装有 Skyward 时，也会一并更新。",
-            "新版本將寫入下次啟動所用槽位的 recovery 分割區；另一個槽位裝有 Skyward 時，也會一併更新。",
-            "The new version goes into the recovery partition of the slot that starts next, and into the other slot's where it holds Skyward.",
-        ]),
+        l.pick(["新版本将写入 recovery 分区。", "新版本將寫入 recovery 分割區。", "The new version goes into the recovery partition."]),
         l.pick(["更新完成后，重启到恢复模式即可使用新版本。", "更新完成後，重新啟動到復原模式即可使用新版本。", "Once updated, reboot to recovery to use the new version."]),
     ];
     let y = widgets::notes(&mut c, t, f, y + t.m.card_gap, l.pick(NOTES), &points);
@@ -2545,17 +2496,8 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
             }
             stop.bottom
         }
-        Some(SkywardJob { outcome: Some(SkywardEnd::Updated(slots)), .. }) => {
-            let names = fmt::slots(l, slots);
-            let detail = match (l, slots.len()) {
-                (Lang::En, 1) => format!("Skyward {version} is in {names}'s recovery partition."),
-                _ => tr!(
-                    l,
-                    "已将 Skyward {version} 刷入{names} 的 recovery 分区。",
-                    "已將 Skyward {version} 刷入{names} 的 recovery 分割區。",
-                    "Skyward {version} is in the recovery partitions of {names}."
-                ),
-            };
+        Some(SkywardJob { outcome: Some(SkywardEnd::Updated), .. }) => {
+            let detail = tr!(l, "已将 Skyward {version} 刷入 recovery 分区。", "已將 Skyward {version} 刷入 recovery 分割區。", "Skyward {version} is in the recovery partition.");
             let y = widgets::list(c, t, f, y + gap, &[standing(l.pick(["更新成功", "更新成功", "Updated"]), GREEN, Icon::Install, &detail)]).bottom;
             let restart = widgets::list(c, t, f, y + gap, &[Row::new(l.pick(["重启到恢复模式", "重新啟動到復原模式", "Reboot to recovery"])).icon(ORANGE, Icon::Power)]);
             out.extend(hits(&restart.rows, &[Action::RebootTo(Target::Recovery)]));
@@ -2570,24 +2512,16 @@ fn skyward_online(c: &mut Canvas, cx: &Ctx, y: f32, out: &mut Vec<Hit>) -> f32 {
                     y = widgets::footnote(c, t, f, y, l.pick(["更新失败，未写入任何内容。", "更新失敗，未寫入任何內容。", "Couldn't update. Nothing was written."]));
                     y = widgets::footnote(c, t, f, y, why);
                 }
-                Some(SkywardEnd::WriteFailed(slots, why)) => {
-                    let names = fmt::slots(l, slots);
-                    let warning = match (l, slots.len()) {
-                        (Lang::En, 1) => format!(
-                            "{}'s recovery partition was only partly written, so rebooting to recovery may not start Skyward. Update again, and reboot once it's done.",
-                            capitalized(l, &names)
-                        ),
-                        _ => tr!(
-                            l,
-                            "{names} 的 recovery 分区仅写入了部分内容，重启到恢复模式可能无法进入 Skyward。请重新更新，完成后再重启。",
-                            "{names} 的 recovery 分割區僅寫入了部分內容，重新啟動到復原模式可能無法進入 Skyward。請重新更新，完成後再重新啟動。",
-                            "The recovery partitions of {names} were only partly written, so rebooting to recovery may not start Skyward. Update again, and reboot once it's done."
-                        ),
-                    };
-                    y = widgets::footnote(c, t, f, y, &warning);
+                Some(SkywardEnd::WriteFailed(why)) => {
+                    let warning = l.pick([
+                        "recovery 分区仅写入了部分内容，重启到恢复模式可能无法进入 Skyward。请重新更新，完成后再重启。",
+                        "recovery 分割區僅寫入了部分內容，重新啟動到復原模式可能無法進入 Skyward。請重新更新，完成後再重新啟動。",
+                        "The recovery partition was only partly written, so rebooting to recovery may not start Skyward. Update again, and reboot once it's done.",
+                    ]);
+                    y = widgets::footnote(c, t, f, y, warning);
                     y = widgets::footnote(c, t, f, y, why);
                 }
-                Some(SkywardEnd::Updated(_)) => unreachable!("an update that went in shows how it did"),
+                Some(SkywardEnd::Updated) => unreachable!("an update that went in shows how it did"),
                 None => {}
             }
             let mut row = Row::new(l.pick(["下载并更新", "下載並更新", "Download and update"]));
@@ -3340,15 +3274,11 @@ pub fn fastboot(cx: &Ctx) -> Frame {
         UsbLink::Connecting => ["正在连接", "正在連線", "Connecting"],
         UsbLink::Unplugged => ["未连接电脑", "未連接電腦", "No computer"],
     });
-    let slot = i.slot.map(|s| s.letter());
-    let mut facts = vec![
+    let facts = vec![
         Row::new("fastbootd").trail(Trail::Text(running)),
         Row::new("USB").trail(Trail::Text(link)),
         Row::new(l.pick(["设备代号", "裝置代號", "Codename"])).trail(Trail::Text(&i.codename)),
     ];
-    if let Some(letter) = slot {
-        facts.push(Row::new(l.pick(CURRENT_SLOT)).trail(Trail::Text(letter)));
-    }
     let y = widgets::section_first(&mut c, t, f, top, l.pick(["状态", "狀態", "Status"]));
     let state = widgets::list(&mut c, t, f, y, &facts);
     let note = l.pick([

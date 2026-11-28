@@ -1,7 +1,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use skyward_config::DeviceConfig;
 use skyward_sys::{prop, ToldOnce};
-use skyward_vab::{Slot, SnapshotState};
+use skyward_vab::SnapshotState;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::fs;
@@ -49,7 +49,6 @@ pub struct DeviceInfo {
     pub kernel: String,
     pub storage: Storage,
     pub battery: Option<Battery>,
-    pub slot: Option<Slot>,
     pub snapshot: SnapshotState,
     pub boot: Boot,
 }
@@ -178,7 +177,6 @@ pub fn collect_with(cfg: &DeviceConfig, battery: Option<Battery>) -> Result<Devi
         kernel: kernel_release()?,
         storage: storage()?,
         battery,
-        slot: skyward_vab::current_slot()?,
         snapshot: skyward_vab::snapshot_state()?,
         boot: Boot { unlocked, verified: skyward_block::boot_param("androidboot.verifiedbootstate")? },
     })
@@ -205,12 +203,7 @@ impl SystemProps {
         if !skyward_config::ramdisk::in_recovery() {
             return Ok(SystemProps::Running);
         }
-        let read = match skyward_vab::current_slot()? {
-            Some(slot) => installed_props(slot),
-            // A phone that is not A/B has one slot, whose partitions carry no
-            // suffix at all.
-            None => installed_props(skyward_vab::Slot::A),
-        };
+        let read = installed_props();
         let why = read.as_ref().err().map(|e| format!("{e:#}"));
         if PROPS_UNREAD.lock().expect("nothing panics while it is held").untold(why.as_deref()) {
             skyward_sys::kmsg(&format!("the installed system's properties could not be read, and the phone's details go without them: {}", why.unwrap_or_default()))?;
@@ -239,16 +232,12 @@ const BOOT_PROPS: &str = "ro.boot.";
 /// these, and a file may import another named after them, as the vendor
 /// partition imports what each hardware version sets; so they come first
 /// here too, the same in a recovery as in the system.
-pub fn installed_props(slot: Slot) -> Result<HashMap<String, String>> {
-    let base = |m: &skyward_vab::Mounted| -> String {
-        // A phone that is not A/B names its partitions with no suffix.
-        m.partition.strip_suffix(slot.suffix()).unwrap_or(&m.partition).to_string()
-    };
-    let mut parts = skyward_vab::mounted_partitions(slot)?;
-    parts.sort_by_key(|m| PROP_ORDER.iter().position(|b| *b == base(m)).unwrap_or(PROP_ORDER.len()));
+pub fn installed_props() -> Result<HashMap<String, String>> {
+    let mut parts = skyward_vab::mounted_partitions()?;
+    parts.sort_by_key(|m| PROP_ORDER.iter().position(|b| *b == m.partition).unwrap_or(PROP_ORDER.len()));
     let mut props: HashMap<String, String> = skyward_sys::props(BOOT_PROPS).into_iter().collect();
     for m in &parts {
-        let files: &[&str] = match base(m).as_str() {
+        let files: &[&str] = match m.partition.as_str() {
             "system" => &["system/build.prop"],
             "vendor" => &["default.prop", "build.prop"],
             _ => &["etc/build.prop"],

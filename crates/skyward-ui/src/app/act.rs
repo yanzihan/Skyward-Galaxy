@@ -122,12 +122,6 @@ impl App {
                     self.refresh();
                 }
             }
-            Action::FlashSlots(pick) => {
-                if let Install::Choosing(choice) = &mut self.state.install {
-                    choice.pick = pick;
-                    self.refresh();
-                }
-            }
             Action::RebootTo(target) => return vec![Effect::Reboot(target)],
             Action::EnterRecovery => return vec![Effect::EnterRecovery],
             Action::Dismiss => {
@@ -746,7 +740,7 @@ impl App {
             Confirm::Flash => {
                 if let Install::Choosing(choice) = &self.state.install {
                     let partition = choice.partitions[choice.partition];
-                    fx.push(Effect::Flash { partition, pick: choice.pick });
+                    fx.push(Effect::Flash { partition });
                     self.state.install = Install::Flashing { partition, stage: None };
                     self.refresh();
                 }

@@ -11,12 +11,12 @@ use skyward_net::wlan::{Bands, Joined, Link, Network, Power, Stage as Joining, T
 use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, EraseStop, Field,
     FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Held, Install, ItemEnd, JobEnd, Key, Keys, MountFailure, MountRow, Part, PartKind,
-    PartStop, Pick, Place, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, TermEnd, Touch, UsbDrive,
+    PartStop, Place, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, TermEnd, Touch, UsbDrive,
     UsbLink, SCREEN_OFF,
 };
 use skyward_ui::widgets::{self, Bar, Bolt, Cap, Layer};
 use skyward_ui::{editor, fmt, pages, Canvas, Ctx, Fonts, Lang, Theme};
-use skyward_vab::{Hold, Slot, SnapshotState};
+use skyward_vab::{Hold, SnapshotState};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -282,7 +282,7 @@ fn main() -> Result<()> {
         (
             "32-sideload-choosing",
             false,
-            Install::Choosing(Choice { kind: recovery, size: 43_257_856, partitions: vec!["recovery"], partition: 0, pick: Pick::Current }),
+            Install::Choosing(Choice { kind: recovery, size: 43_257_856, partitions: vec!["recovery"], partition: 0 }),
         ),
         (
             "33-sideload-writing-dark",
@@ -303,13 +303,13 @@ fn main() -> Result<()> {
             },
         ),
         ("35-sideload-flashing", false, Install::Flashing { partition: "boot", stage: Some(Stage::Flashing { done: 300, total: 800 }) }),
-        ("36-sideload-installed", false, Install::Finished { outcome: Outcome::Installed { slot: Slot::A, wipe: false }, damage: None }),
+        ("36-sideload-installed", false, Install::Finished { outcome: Outcome::Installed { wipe: false }, damage: None }),
         ("96-sideload-light-wipes", false, Install::Confirming { version: Some("G9980ZHSGHZB1".into()), wipe: true }),
         ("18-install-ready", false, Install::Confirming { version: Some("G9980ZHSGHZB1".into()), wipe: false }),
         (
             "37-sideload-flashed-recovery-dark",
             true,
-            Install::Finished { outcome: Outcome::Flashed { partition: "recovery", slots: vec![Slot::A, Slot::B] }, damage: None },
+            Install::Finished { outcome: Outcome::Flashed { partition: "recovery" }, damage: None },
         ),
         (
             "38-sideload-refused",
@@ -365,7 +365,7 @@ fn main() -> Result<()> {
 
     // The pages the remaining features open, each with what it would show.
     let made = |place, made, size, parts, system: &str| {
-        let held = Held { made, size, parts, device: cfg.device.codename.clone(), system: Some(system.into()), slot: Some(Slot::B) };
+        let held = Held { made, size, parts, device: cfg.device.codename.clone(), system: Some(system.into()) };
         BackupEntry { place, name: fmt::stamp(made, 0), held: Ok(held) }
     };
     let backups = vec![
@@ -377,7 +377,7 @@ fn main() -> Result<()> {
             held: Err("read /sdcard/Skyward/backups/20261020-221500/backup.toml: No such file or directory (os error 2)".into()),
         },
     ];
-    // What a backup of the slot's partitions and the baseband goes through.
+    // What a backup of the logical partitions and the baseband goes through.
     let plan = || -> Vec<(String, u64)> {
         [
             ("boot", 100_663_296),
@@ -428,10 +428,10 @@ fn main() -> Result<()> {
             " ",
             "- 正在检查设备型号",
             "- Mounting system and vendor",
-            "- Flashing boot to /dev/block/by-name/boot_b",
-            "- Flashing dtbo and vendor_boot to the inactive slot, which takes a few seconds on most devices",
+            "- Flashing boot to /dev/block/by-name/boot",
+            "- Flashing dtbo and vendor_boot, which takes a few seconds on most devices",
             "  Partition      Size       State",
-            "  system_b       1.17 GiB   written",
+            "  system         1.17 GiB   written",
         ];
         lines.extend(match failed {
             false => ["  vendor_b       1.96 GiB   written", "- Cleaning up", "- Done"].as_slice(),
@@ -510,7 +510,7 @@ fn main() -> Result<()> {
         }),
         ("20-install-script-ran-reflashed-dark", Screen::Installing, true, &|app| {
             script(app, Install::Finished { outcome: Outcome::Ran { wipe_cache: false }, damage: None }, false);
-            app.state.reflash = Some(Reflash::Written(vec![Slot::A, Slot::B]));
+            app.state.reflash = Some(Reflash::Written);
         }),
         ("20-install-script-reflash-failed", Screen::Installing, false, &|app| {
             script(app, Install::Finished { outcome: Outcome::Failed(Failure::Script(1)), damage: Some(Damage::Script) }, true);
@@ -535,8 +535,8 @@ fn main() -> Result<()> {
             app.state.check_signature = true;
         }),
         ("20-install-storage-installed-reflashed", Screen::Installing, false, &|app| {
-            from_storage(app, Install::Finished { outcome: Outcome::Installed { slot: Slot::A, wipe: false }, damage: None });
-            app.state.reflash = Some(Reflash::Written(vec![Slot::A]));
+            from_storage(app, Install::Finished { outcome: Outcome::Installed { wipe: false }, damage: None });
+            app.state.reflash = Some(Reflash::Written);
         }),
         ("11-install-light-recovery-partitions", Screen::Install, false, &|app| app.state.recovery_partitions = true),
         ("41-search-light", Screen::Search, false, &|_| {}),
@@ -759,11 +759,11 @@ fn main() -> Result<()> {
         }),
         ("172-installing-light-rescue-installed", Screen::Home, false, &|app| {
             app.start_rescue();
-            app.install(skyward_install::Event::Done(Outcome::Installed { slot: Slot::B, wipe: false }), 0);
+            app.install(skyward_install::Event::Done(Outcome::Installed { wipe: false }), 0);
         }),
         ("173-installing-light-asked-installed", Screen::Home, false, &|app| {
             app.start_asked(false, "@/cache/recovery/block.map".into());
-            app.install(skyward_install::Event::Finished(Outcome::Installed { slot: Slot::B, wipe: false }), 0);
+            app.install(skyward_install::Event::Finished(Outcome::Installed { wipe: false }), 0);
         }),
         ("174-installing-dark-asked-panicked", Screen::Home, true, &|app| {
             app.start_asked(false, "@/cache/recovery/block.map".into());
@@ -823,7 +823,7 @@ fn main() -> Result<()> {
         ("194-skyward-update-light-updated", Screen::SkywardUpdate, false, &|app| {
             skyward_online(app);
             app.skyward_checked(Ok(skyward_newest()));
-            let outcome = Some(SkywardEnd::Updated(vec![Slot::A, Slot::B]));
+            let outcome = Some(SkywardEnd::Updated);
             app.state.skyward_job = Some(SkywardJob { stage: None, rate: 0, outcome, stopping: false });
         }),
         ("195-skyward-update-dark-latest", Screen::SkywardUpdate, true, &|app| {
@@ -834,7 +834,7 @@ fn main() -> Result<()> {
             skyward_online(app);
             app.skyward_checked(Ok(skyward_newest()));
             let why = "/dev/block/by-name/recovery_a reads back different from what was written";
-            let outcome = Some(SkywardEnd::WriteFailed(vec![Slot::A], why.into()));
+            let outcome = Some(SkywardEnd::WriteFailed(why.into()));
             app.state.skyward_job = Some(SkywardJob { stage: None, rate: 0, outcome, stopping: false });
         }),
         ("197-skyward-update-light-unanswered", Screen::SkywardUpdate, false, &|app| {
@@ -1112,7 +1112,7 @@ fn battery_states(f: &Fonts, t: &Theme) -> Canvas {
     for (k, &battery) in states.iter().enumerate() {
         let mut bar = Canvas::new(t.m.w, row);
         bar.clear(t.pal.bg);
-        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), wlan: None, data: None, slot: None, temp: None }, t.pal.status);
+        widgets::status_bar(&mut bar, t, f, &Bar { clock: CLOCK, battery: Some(battery), wlan: None, data: None, temp: None }, t.pal.status);
         sheet.put(&bar, (row as usize * k) as i32);
     }
     sheet
@@ -1210,8 +1210,9 @@ fn swipe_in(app: &mut App, f: &Fonts, info: &DeviceInfo, x: f32) -> u64 {
     64
 }
 
-/// The slot's partitions on a Galaxy S21 Ultra 5G, in the order super lists
-/// them and where the recovery mounts them, all mounted but `unmounted`.
+/// The logical partitions on a Galaxy S21 Ultra 5G, in the order super
+/// lists them and where the recovery mounts them, all mounted but
+/// `unmounted`.
 /// The phone's secure element service runs from vendor.
 fn sample_mounts(unmounted: &[&str]) -> Vec<MountRow> {
     let partitions = [("odm", "/odm"), ("product", "/mnt/product"), ("system", "/mnt/system"), ("vendor", "/vendor")];
@@ -1411,8 +1412,7 @@ fn skyward_newest() -> Newest {
     }
 }
 
-/// A phone that keeps its recovery in a partition of each slot, on a
-/// network joined.
+/// A phone that keeps its recovery in a partition, on a network joined.
 fn skyward_online(app: &mut App) {
     app.state.recovery_partitions = true;
     app.state.wlan = Some(joined(Joining::Connected(router_link())));
@@ -1490,7 +1490,6 @@ fn p3q(cfg: &DeviceConfig) -> DeviceInfo {
             plugged: true,
             sources: Vec::new(),
         }),
-        slot: None,
         snapshot: SnapshotState::None,
         boot: Boot { unlocked: Some(true), verified: Some("orange".into()) },
     }

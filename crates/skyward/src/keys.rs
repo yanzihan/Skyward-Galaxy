@@ -24,7 +24,7 @@ pub struct Found {
     pub steps: Result<Vec<Step>>,
 }
 
-/// What the partitions of the slot's installed system say. Which build of
+/// What the partitions of the installed system say. Which build of
 /// the hardware a partition describes the phone's init may name itself as
 /// the phone starts; where it does and the build has no name yet, the
 /// recovery names it first, as the phone's scripts have init name it, and
@@ -33,7 +33,7 @@ pub struct Found {
 /// `libraries` is where the libraries the phone's partitions were built
 /// against are opened, on a phone that carries them as a bundle of their
 /// own: each of its programs is given the folder among its own.
-pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found> {
+pub fn found(libraries: Option<&Path>) -> Result<Found> {
     // Which copy of libbinder the recovery ramdisk carries decides the mark
     // every call to the service directory has to bear, and the directory is
     // the first thing the key services are asked of.
@@ -50,34 +50,31 @@ pub fn found(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Found>
             let _ = skyward_sys::kmsg(&format!("the driver the service directory answers on is not open: {e:#}"));
         }
     }
-    let mut phone = read(slot, libraries)?;
+    let mut phone = read(libraries)?;
     let unnamed = naming::steps(&phone)?;
     if !unnamed.is_empty() {
         name(&unnamed)?;
-        phone = read(slot, libraries)?;
+        phone = read(libraries)?;
     }
     Ok(Found { described: phone.told_of(), steps: secure::steps(&phone) })
 }
 
-/// The phone as the partitions of the slot's installed system describe it,
-/// read with the properties its init has as it reads them: the
-/// bootloader's, with those the recovery has set beside them as the
-/// phone's init sets them, and the installed build's. `libraries` is as
-/// [`found`] takes it.
-fn read(slot: skyward_vab::Slot, libraries: Option<&Path>) -> Result<Phone> {
-    let properties = skyward_info::installed_props(slot)?;
-    let mounted = skyward_vab::mounted_partitions(slot)?;
+/// The phone as the partitions of the installed system describe it, read
+/// with the properties its init has as it reads them: the bootloader's, with
+/// those the recovery has set beside them as the phone's init sets them, and
+/// the installed build's. `libraries` is as [`found`] takes it.
+fn read(libraries: Option<&Path>) -> Result<Phone> {
+    let properties = skyward_info::installed_props()?;
+    let mounted = skyward_vab::mounted_partitions()?;
     let mut partitions = Vec::new();
     for name in PARTITIONS {
-        let named = format!("{name}{}", slot.suffix());
-        // A phone that is not A/B names its partitions with no suffix, and a
-        // phone may keep no scripts on one of them at all, as this one keeps
-        // none on system_ext.
-        let found = mounted.iter().find(|m| m.partition == named || m.partition == *name);
+        // A phone may keep no scripts on one of its partitions at all, as
+        // this one keeps none on system_ext.
+        let found = mounted.iter().find(|m| m.partition == *name);
         match found {
             Some(partition) => partitions.push(Partition::mounted(name, &partition.mount_point)),
             None => {
-                let _ = skyward_sys::kmsg(&format!("{named} is not mounted, and the scripts on it are not read"));
+                let _ = skyward_sys::kmsg(&format!("{name} is not mounted, and the scripts on it are not read"));
             }
         }
     }

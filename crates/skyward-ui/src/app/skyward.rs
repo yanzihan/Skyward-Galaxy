@@ -37,8 +37,8 @@ pub enum SkywardStage {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SkywardEnd {
-    /// The build is in the recovery partitions of these slots.
-    Updated(Vec<Slot>),
+    /// The build is in the recovery partition.
+    Updated,
     /// The download was stopped; what it downloaded is kept to go on from.
     Stopped,
     /// The download did not end with the build whole.
@@ -46,9 +46,9 @@ pub enum SkywardEnd {
     /// The build could not go in, or where it goes could not be told: why.
     /// Nothing was written.
     NotWritten(String),
-    /// Writing it into the recovery partitions of these slots failed, after
-    /// some of it was written: why.
-    WriteFailed(Vec<Slot>, String),
+    /// Writing it into the recovery partition failed, after some of it was
+    /// written: why.
+    WriteFailed(String),
 }
 
 impl App {
@@ -115,7 +115,7 @@ mod tests {
         assert!(!offered(&mut app), "a phone whose WLAN the recovery does not bring up");
         app.state.wlan = Some(Wlan::default());
         app.refresh();
-        assert!(!offered(&mut app), "a phone that keeps no recovery partition in each slot");
+        assert!(!offered(&mut app), "a phone that keeps no recovery partition");
         app.state.recovery_partitions = true;
         app.refresh();
         assert!(tap(&mut app, &f, &i, Action::Open(Screen::SkywardUpdate)).is_empty(), "nothing is asked without a network");
@@ -143,7 +143,7 @@ mod tests {
         assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == Action::StopSkywardUpdate), "writing goes on to its end");
         app.key(Key::Back, 2100);
         assert_eq!(app.screen(), Screen::SkywardUpdate, "nor is the page left while the build is written");
-        app.skyward_ended(SkywardEnd::Updated(vec![Slot::A, Slot::B]), 3000);
+        app.skyward_ended(SkywardEnd::Updated, 3000);
         assert_eq!(tap_at(&mut app, &f, &i, Action::RebootTo(Target::Recovery), 5000), vec![Effect::Reboot(Target::Recovery)]);
         app.key(Key::Back, 5100);
         assert_eq!(app.screen(), Screen::Settings);
