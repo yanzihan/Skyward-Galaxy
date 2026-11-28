@@ -245,9 +245,20 @@ impl Inputs {
                 match Panel::new(path.clone(), dev) {
                     Ok(panel) => {
                         self.panel = Some(panel);
+                        // A controller that is not ready to take this yet
+                        // leaves the panel as it is: the write is a setting
+                        // of the touchscreen, not something the page needs
+                        // to stand, and a recovery that went down over it
+                        // would take the pages with it.
                         for w in &self.touch_writes {
-                            fs::write(&w.path, &w.value).with_context(|| format!("write {} to {}", w.value, w.path))?;
-                            skyward_sys::kmsg(&format!("wrote {} to {} for the touchscreen", w.value, w.path))?;
+                            match fs::write(&w.path, &w.value) {
+                                Ok(()) => {
+                                    let _ = skyward_sys::kmsg(&format!("wrote {} to {} for the touchscreen", w.value, w.path));
+                                }
+                                Err(e) => {
+                                    let _ = skyward_sys::kmsg(&format!("the touchscreen was not told {}: write {}: {e:#}", w.value, w.path));
+                                }
+                            }
                         }
                     }
                     Err(e) => {
