@@ -745,7 +745,7 @@ mod tests {
         let cfg = DeviceConfig::parse(include_str!("../../../devices/y2q.toml")).unwrap();
         assert_eq!(cfg.device.codename, "y2q");
         assert_eq!(cfg.device.recovery_size, Some(82_694_144), "the Fox base is smaller than the recovery partition");
-        assert_eq!(cfg.display.density, 375);
+        assert_eq!((cfg.display.width, cfg.display.height, cfg.display.density), (1080, 2400, 450), "One UI's own density, 384 dp across");
         assert_eq!(cfg.display.diagonal, Some(6.7));
         assert_eq!(cfg.display.brightness, Some(0.5));
         let wlan = cfg.wlan.expect("the S20+'s WLAN is described");
