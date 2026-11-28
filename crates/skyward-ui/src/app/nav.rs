@@ -248,10 +248,14 @@ impl App {
         // Coming back to the list of backups looks for them again: one may
         // have been made, deleted or opened up to be read since. So does
         // coming back to the partitions after work on one, which may have
-        // changed what it holds.
+        // changed what it holds, and to the files to install from, where a
+        // package may have been put since the folder was read.
         match self.screen() {
             Screen::Restore => fx.push(self.find_backups()),
             Screen::Filesystem | Screen::Filesystems if left == Screen::PartWork => fx.push(Effect::ReadFilesystems),
+            Screen::Choose(place) if self.state.place_open(place) => {
+                fx.push(Effect::ReadPlace(place, self.state.folder(Screen::Choose(place)).path.clone()))
+            }
             _ => {}
         }
         fx

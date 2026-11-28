@@ -436,8 +436,9 @@ mod tests {
         app.key(Key::Back, 0);
         assert_eq!(app.screen(), Screen::Installing, "a file being read keeps the page");
         app.install(Event::Finished(Outcome::Refused(Refusal::Unknown)), 0);
-        tap_at(&mut app, &f, &i, Action::Back, 1000);
+        let fx = tap_at(&mut app, &f, &i, Action::Back, 1000);
         assert_eq!((app.screen(), &app.state.install), (storage, &Install::Idle), "back to choose another");
+        assert_eq!(fx, vec![Effect::ReadPlace(Place::Storage, "Download".into())], "the folder is read again, a package may have been put there");
         assert_eq!(app.key(Key::Back, 1000), vec![Effect::ReadPlace(Place::Storage, String::new())], "back climbs to the top");
         app.set_place(Place::Storage, String::new(), Ok(Vec::new()), LISTED);
         assert!(app.key(Key::Back, 1000).is_empty());
