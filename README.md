@@ -1,173 +1,91 @@
-![Skyward Recovery](assets/hero.jpg)
-
-# Skyward
-
-English | [简体中文](README.zh-CN.md)
-
-Skyward is a recovery written in Rust, from scratch.
+<h1 align="center">
+  <img loading="lazy" src="assets/hero.jpg"/>
+</h1>
 
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="Home">
-  <img src="assets/settings-dark.png" width="30%" alt="Settings in dark mode">
-  <img src="assets/time-zone.png" width="30%" alt="Time zone">
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/blob/main/LICENSE"><img loading="lazy" src="https://img.shields.io/github/license/yanzihan/Skyward-Galaxy?style=for-the-badge&logo=github"/></a>
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/commits/main"><img loading="lazy" src="https://img.shields.io/github/last-commit/yanzihan/Skyward-Galaxy/main?style=for-the-badge"/></a>
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/stargazers"><img loading="lazy" src="https://img.shields.io/github/stars/yanzihan/Skyward-Galaxy?style=for-the-badge"/></a>
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/releases"><img loading="lazy" src="https://img.shields.io/github/v/release/yanzihan/Skyward-Galaxy?style=for-the-badge"/></a>
 </p>
 
-## Features
+<p align="center">English | <a href="README.zh-CN.md">简体中文</a></p>
 
-### Dual boot
+<p align="center"><b>Skyward-Galaxy</b> — an open-source recovery for Samsung Galaxy phones, written in Rust.</p>
 
-![One phone holds two systems](slides/en/out/01-dual-boot.png)
+# What is Skyward-Galaxy?
 
-![A switch rewrites only two partitions](slides/en/out/02-dual-boot-partitions.png)
+Skyward-Galaxy is a recovery for Samsung Galaxy phones that carry no slot suffix (A-only). Every page is drawn by the program itself, with its sizes, colours and motion measured item by item on a phone running One UI 9: rows, cards, switches, sliders, the date and time pickers, the lock screen, the status bar. There is no TWRP theme in it — the interface is the program.
 
-How a second system is packaged and started is in
-[How dual boot works](#how-dual-boot-works).
+Skyward-Galaxy is a rewrite of the open-source [Skyward](https://github.com/kirklin/skyward) by [Kirk Lin](https://github.com/kirklin), a recovery written from scratch in Rust for Xiaomi and Redmi phones. It keeps Skyward's recovery skeleton — decryption, installing, online updates, backup and restore, the file manager, the terminal, WLAN — and swaps the device support for Samsung's phones without slot suffixes, dropping dual boot and the parts these phones do not use.
 
-### Decryption
+It stays open source under the same terms, [GPL-3.0-or-later](LICENSE).
 
-![Decrypt data with the screen lock](slides/en/out/03-decrypt.png)
+# Features
 
-### Installing
+### Core features:
+- A heavily customised HyperOS-style interface
+- HyperOS light and dark themes
+- HyperOS charging animation
+- Simplified Chinese, Traditional Chinese and English
+- data decryption
+- ZIP packages and partition images from internal storage, a USB drive or a computer (adb)
+- super images, or a single logical partition inside super, written straight from an image
+- OTA updates over WLAN
+- Partition backup and restore, compressible and verifiable
+- File manager: copy, move, rename, delete and edit text
+- Terminal: a root shell in colour
+- Erase data and cache, making the filesystem afresh on the spot
+- Search by name, pinyin or English
+- Reboot to the system, the recovery, download mode (Odin) or power off
 
-![Four kinds of packages from three places](slides/en/out/04-install.png)
+# Supported phones
 
-Install scripts get `7za` and `zstd`, which ROMs with a super image compressed by
-zstd use to flash it, and an `unzip` whose `-p` streams the image as it reads it.
-They also get `avbctl` and `resetprop`, to turn off verified boot's checks and to
-read and set properties.
-
-### Online updates
-
-![Update Skyward online](slides/en/out/05-updates.png)
-
-Skyward updates itself over Wi-Fi from its newest release on GitHub, writing the
-build for the phone into the recovery partitions. System packages still install
-from the Install page.
-
-### Backup and restore
-
-![Back up the system, apps and IMEI](slides/en/out/06-backup.png)
-
-### File manager
-
-![Manage the phone's files in Skyward](slides/en/out/07-files.png)
-
-### Terminal
-
-![Run a root shell right on the phone](slides/en/out/08-terminal.png)
-
-### Connecting a computer
-
-![Move files and flash partitions over USB](slides/en/out/09-computer.png)
-
-### Wiping data
-
-![Every choice says what it wipes](slides/en/out/10-wipe.png)
-
-### Replacing the stock recovery
-
-![Skyward does what the system asks](slides/en/out/11-requests.png)
-
-### Search
-
-![Type a few letters to find a feature](slides/en/out/12-search.png)
-
-### Advanced
-
-![When something breaks, fix it here first](slides/en/out/13-tools.png)
-
-### About phone
-
-![Check battery health and charge cycles](slides/en/out/14-specs.png)
-
-### Other features
-
-- Reboot to system, recovery, fastboot, bootloader or EDL, and switch slots
-- Light and dark themes; Simplified Chinese, Traditional Chinese and English
-
-### Without a system
-
-![Skyward starts even without a system](slides/en/out/15-no-system.png)
-
-## Supported devices
-
-| Device | Codename | Built on |
+| Phone | Model | Codename |
 | --- | --- | --- |
-| Galaxy S21 Ultra 5G | `p3q` | OrangeFox recovery for the phone's stock Android 11 vendor |
-| Galaxy S20+ 5G | `y2q` | OrangeFox recovery for the phone's stock Android 11 vendor |
+| Galaxy S21 Ultra 5G | SM-G9980 | `p3q` |
+| Galaxy Z Flip4 5G | SM-F7210 | `b4q` |
+| Galaxy S20+ 5G | SM-G9860 | `y2q` |
 
-Both are A-only Samsung phones: no partition carries a slot suffix, and the
-recovery is built on an OrangeFox recovery image, because a Samsung stock recovery
-does not start on them. The base images are published as the `base-images`
-release of this repository, each named `<codename>-fox-recovery.img`. The S21
-Ultra's image also takes the kernel module, firmware and vendor interface
-libraries its recovery kernel leaves out, laid out as they go into the ramdisk in
-`p3q-files.zip` in the same release; the S20+'s needs none.
+All three are Samsung phones without slot suffixes: no partition carries an `_a/_b` suffix. All three use a hybrid image with a self-built kernel as the base, published in this repository's `base-images` release.
 
-## Installing Skyward
+# Building
 
-Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/yanzihan/Skyward-Galaxy/releases), where each shows
-as the phone's model and codename, such as Galaxy S21 Ultra 5G (p3q). Check it
-against `SHA256SUMS`, unzip it, and flash the image inside to the recovery
-partition, with the phone in fastboot mode:
+The recovery itself needs the `aarch64-linux-android` target and the Android NDK:
 
 ```sh
-unzip skyward-v0.3.1-p3q-base.zip
-fastboot flash recovery skyward-v0.3.1-p3q-base.img
-fastboot reboot recovery
+scripts/build-aarch64.sh
 ```
 
-The second system's first program runs before any library is there to load, so it
-is built as a static program:
+The whole image is built from the phone's base image and configuration:
 
 ```sh
-RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
+scripts/build-p3q.sh   # Galaxy S21 Ultra 5G
+scripts/build-b4q.sh   # Galaxy Z Flip4 5G
+scripts/build-y2q.sh   # Galaxy S20+ 5G
 ```
 
-A Samsung phone is built on its OrangeFox recovery image, which is the whole
-recovery partition and ends in an AVB footer (the `base-images` release of this
-repository holds one per phone):
+`skyward-preview` draws the pages to PNG on a computer, no phone needed; `--lang` picks the language by locale (such as `en` or `zh-TW`):
 
 ```sh
-target/release/skyward-pack recovery \
-  --stock p3q-fox-recovery.img \
-  --binary target/aarch64-linux-android/release/skyward \
-  --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/p3q.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --third-party --no-mtp \
-  --out target/skyward-p3q.img
+cargo run --release -p skyward-preview -- target/preview --lang zh-CN
 ```
 
-A device whose configuration names a `[stock]` build instead has its recovery
-partition taken out of that build's full update package, over HTTPS, and checked
-against the SHA-256 the configuration gives:
+Tests whose names begin with `on_the_phone` really make filesystems, mount partitions and write encryption keys, and only run on a phone: connect one over adb with data decrypted, push them one by one and run them there.
 
-```sh
-target/release/skyward-pack stock --config devices/<codename>.toml --out stock/recovery.img
-```
+# License
 
-The tests whose names start with `on_the_phone` make filesystems, mount them and
-set encryption keys, which only a phone does. With a phone in Skyward attached over
-adb, its data partition open, `cargo ndk` pushes each test program to the phone and
-runs it there, one test at a time:
+This project is released under the [GNU General Public License, version 3 or later](LICENSE).
 
-```sh
-cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-mtp on_the_phone -- --test-threads=1
-```
+- The interface font is MiSans (Xiaomi MiSans font license); the terminal font is Kirk Mono (its license is on the first page of the font file)
+- The kernels in the images for all three phones are built from Samsung's published kernel sources and follow [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html):
+  - S21 Ultra (p3q): [android_kernel_samsung_sm8350-p3q](https://github.com/yanzihan/android_kernel_samsung_sm8350-p3q)
+  - Z Flip4 (b4q): [android_kernel_samsung_sm8475](https://github.com/yanzihan/android_kernel_samsung_sm8475), [android_kernel_samsung_b4q](https://github.com/yanzihan/android_kernel_samsung_b4q)
+  - S20+ (y2q): [not_samsung.sm8250-4.19](https://github.com/yanzihan/not_samsung.sm8250-4.19)
 
-`skyward-preview` draws the pages on the computer, as PNG files, without a phone:
-each page whole, as a long screenshot shows it, in the states it can be in, and the
-screen at moments of touches and motion. `--lang` picks the language by a locale
-such as `en` or `zh-TW`:
+# Acknowledgements
 
-```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
-```
+Special thanks to:
 
-## License
-
-[GPL-3.0-or-later](LICENSE)
+- **[Kirk Lin](https://github.com/kirklin)** — [Skyward](https://github.com/kirklin/skyward), the project this one is rewritten from
+- *Everyone who flashed every build on their own phone ❤️*

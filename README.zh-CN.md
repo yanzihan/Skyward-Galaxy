@@ -1,146 +1,91 @@
-![Skyward Recovery](assets/hero.jpg)
-
-# Skyward
-
-[English](README.md) | 简体中文
-
-Skyward 是使用 Rust 编写的 recovery，从零开始编写。
+<h1 align="center">
+  <img loading="lazy" src="assets/hero.jpg"/>
+</h1>
 
 <p align="center">
-  <img src="assets/home.png" width="30%" alt="首页">
-  <img src="assets/settings-dark.png" width="30%" alt="深色模式下的设置">
-  <img src="assets/time-zone.png" width="30%" alt="时区">
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/blob/main/LICENSE"><img loading="lazy" src="https://img.shields.io/github/license/yanzihan/Skyward-Galaxy?style=for-the-badge&logo=github"/></a>
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/commits/main"><img loading="lazy" src="https://img.shields.io/github/last-commit/yanzihan/Skyward-Galaxy/main?style=for-the-badge"/></a>
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/stargazers"><img loading="lazy" src="https://img.shields.io/github/stars/yanzihan/Skyward-Galaxy?style=for-the-badge"/></a>
+  <a href="https://github.com/yanzihan/Skyward-Galaxy/releases"><img loading="lazy" src="https://img.shields.io/github/v/release/yanzihan/Skyward-Galaxy?style=for-the-badge"/></a>
 </p>
 
-## 功能
+<p align="center"><a href="README.md">English</a> | 简体中文</p>
 
-### 双系统
+<p align="center"><b>Skyward-Galaxy</b> —— 一个面向三星 Galaxy 手机的开源恢复模式，用 Rust 编写。</p>
 
-![一台手机可以安装两个系统](slides/zh-CN/out/01-dual-boot.png)
+# Skyward-Galaxy 是什么？
 
-![切换系统只改写两个分区](slides/zh-CN/out/02-dual-boot-partitions.png)
+Skyward-Galaxy 是一个面向无槽位后缀（A-only）三星 Galaxy 手机的恢复模式。每一页都由程序绘制，尺寸、颜色与动效都是在一台跑着 OneUI9 的手机上逐项实测的：行、卡片、开关、滑条、设置日期与时间的弹层、锁屏、状态栏。它里面没有 TWRP 主题——界面就是程序本身。
 
-第二系统的安装包格式和启动过程见下文的[双系统的工作方式](#双系统的工作方式)。
+Skyward-Galaxy 基于开源项目 [Skyward](https://github.com/kirklin/skyward)（作者 [Kirk Lin](https://github.com/kirklin)，一个用 Rust 从头编写的、面向小米与 Redmi 手机的恢复模式）改写：保留它的恢复模式骨架——解密、安装、在线更新、备份恢复、文件管理、终端、WLAN——把机型支持换成三星无槽位后缀的机型，摘掉双系统与这些机型用不上的部分。
 
-### 解密
+并且以同样的条款 [GPL-3.0-or-later](LICENSE) 继续开源。
 
-![用锁屏图案或密码解密 data 分区](slides/zh-CN/out/03-decrypt.png)
+# 功能
 
-### 安装
+### 核心功能：
+- 高定制的 HyperOS 风格的界面
+- HyperOS 浅色与深色主题
+- HyperOS 充电动画
+- 简体中文、繁体中文、英文
+- data 解密支持
+- ZIP 卡刷包与分区镜像可从内部存储、U 盘或电脑（adb）安装
+- super 镜像，或 super 内的单个逻辑分区直接镜像写入
+- 通过 WLAN 支持OTA更新
+- 分区备份与恢复，可压缩、可校验
+- 文件管理：复制、移动、重命名、删除，以及文本编辑
+- 终端：带颜色的 root shell
+- 清除 data 与 cache，当场建好文件系统
+- 按名称、拼音或英文搜索
+- 重启到系统、恢复模式、下载模式（Odin）或关机
 
-![从三个来源安装四种安装包](slides/zh-CN/out/04-install.png)
+# 支持机型
 
-刷机包的安装脚本可以使用 `7za` 和 `zstd`，支持刷入 super 镜像使用 zstd 压缩的第三方 ROM；`unzip -p` 边解压边输出镜像。安装脚本还可以使用 `avbctl` 关闭验证启动的校验，使用 `resetprop` 读取和设置属性。
-
-### 在线更新
-
-![在线更新 Skyward](slides/zh-CN/out/05-updates.png)
-
-连接 WLAN 后，Skyward 从 GitHub 上的最新版本更新自己，把本机的版本写入 recovery 分区；系统刷机包仍然从“安装”页面安装。
-
-### 备份和恢复
-
-![系统、应用和 IMEI 都可以备份](slides/zh-CN/out/06-backup.png)
-
-### 文件管理
-
-![在 Skyward 中管理手机里的文件](slides/zh-CN/out/07-files.png)
-
-### 终端
-
-![手机上就能运行 root shell](slides/zh-CN/out/08-terminal.png)
-
-### 连接电脑
-
-![用数据线连接电脑，传文件和刷写分区](slides/zh-CN/out/09-computer.png)
-
-### 清除数据
-
-![每一项都写明会清除哪些内容](slides/zh-CN/out/10-wipe.png)
-
-### 替换原厂 recovery
-
-![系统发来的请求，Skyward 照常处理](slides/zh-CN/out/11-requests.png)
-
-### 搜索
-
-![输入拼音首字母，就能找到功能](slides/zh-CN/out/12-search.png)
-
-### 高级
-
-![系统出了问题，可以先在这里修复](slides/zh-CN/out/13-tools.png)
-
-### 关于本机
-
-![电池剩余容量和充电循环都能查看](slides/zh-CN/out/14-specs.png)
-
-### 其他功能
-
-- 重启到系统、recovery、fastboot、bootloader 和 EDL，切换启动槽位
-- 浅色和深色模式，简体中文、繁体中文和英文
-
-### 没有系统时
-
-![super 中没有系统，也能装回一个系统](slides/zh-CN/out/15-no-system.png)
-
-## 支持的机型
-
-| 机型 | 代号 | 构建所用的基底 |
+| 机型 | 型号 | 代号 |
 | --- | --- | --- |
-| Galaxy S21 Ultra 5G | `p3q` | 原厂 Android 11 vendor 上的 OrangeFox recovery |
-| Galaxy S20+ 5G | `y2q` | 原厂 Android 11 vendor 上的 OrangeFox recovery |
+| Galaxy S21 Ultra 5G | SM-G9980 | `p3q` |
+| Galaxy Z Flip4 5G | SM-F7210 | `b4q` |
+| Galaxy S20+ 5G | SM-G9860 | `y2q` |
 
-两台都是 A-only 三星手机：分区不带 `_a/_b` 后缀，recovery 构建在 OrangeFox 的 recovery 镜像上，因为三星原厂 recovery 在这两台机器上起不来。基底镜像发布在本仓库的 `base-images` release，文件名分别是 `<代号>-fox-recovery.img`。S21 Ultra 的镜像还需要它的 recovery 内核没有内建的模块、固件和 vendor 接口库，这些放在同一个 release 的 `p3q-files.zip` 里，目录结构就是它们在 ramdisk 里的位置；S20+ 不需要。
+三台机器都是无槽位后缀的三星手机：没有任何分区带 `_a/_b` 后缀。三台机器都用自编译内核的混合镜像作基底，发布在本仓库的 `base-images` release。
 
-## 安装 Skyward
+# 构建
 
-Skyward 需要已解锁的 bootloader。从 [Releases](https://github.com/yanzihan/Skyward-Galaxy/releases) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Galaxy S21 Ultra 5G (p3q)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入 recovery 分区：
-
-```sh
-unzip skyward-v0.3.1-p3q-base.zip
-fastboot flash recovery skyward-v0.3.1-p3q-base.img
-fastboot reboot recovery
-```
-
-第二系统启动时运行的第一个程序在任何动态库可用之前运行，因此构建为静态程序：
+recovery 主程序需要 `aarch64-linux-android` target 与 Android NDK：
 
 ```sh
-RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
+scripts/build-aarch64.sh
 ```
 
-三星机型构建在它自己的 OrangeFox recovery 镜像上，这份镜像是整个 recovery 分区，末尾带 AVB footer（本仓库的 `base-images` release 每台各有一份）：
+用各机型的基底镜像与配置打整包镜像：
 
 ```sh
-target/release/skyward-pack recovery \
-  --stock p3q-fox-recovery.img \
-  --binary target/aarch64-linux-android/release/skyward \
-  --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/p3q.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --third-party --no-mtp \
-  --out target/skyward-p3q.img
+scripts/build-p3q.sh   # Galaxy S21 Ultra 5G
+scripts/build-b4q.sh   # Galaxy Z Flip4 5G
+scripts/build-y2q.sh   # Galaxy S20+ 5G
 ```
 
-配置里写了 `[stock]` 的机型，则改为从该版本的完整更新包中通过 HTTPS 取出 recovery 分区，并按配置给出的 SHA-256 核对：
+`skyward-preview` 在电脑上把页面绘制成 PNG，不需要手机；`--lang` 按地区代码选择语言（如 `en`、`zh-TW`）：
 
 ```sh
-target/release/skyward-pack stock --config devices/<代号>.toml --out stock/recovery.img
+cargo run --release -p skyward-preview -- target/preview --lang zh-CN
 ```
 
-名称以 `on_the_phone` 开头的测试会创建文件系统、挂载分区、设置加密密钥，这些操作只有手机能够完成。把一台已经进入 Skyward、数据分区已经打开的手机通过 adb 连接到电脑，`cargo ndk` 会把每个测试程序推送到手机上运行，测试逐个执行：
+名字以 `on_the_phone` 开头的测试会真实地建文件系统、挂载分区、写加密密钥，只有手机上能跑：用 adb 连着一台 data 已解密的手机，逐个推送并在手机上运行。
 
-```sh
-cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-mtp on_the_phone -- --test-threads=1
-```
+# 许可
 
-`skyward-preview` 无需手机，在电脑上把页面绘制成 PNG 文件：每个页面完整绘制成长截图的样子，覆盖它可能处于的各种状态，另外还有触摸和动画过程中某些时刻的屏幕。`--lang` 按照地区代码选择语言，例如 `en` 或者 `zh-TW`：
+本项目以 [GNU 通用公共许可证第 3 版或更新版本](LICENSE) 发布。
 
-```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
-```
+- 界面字体为 MiSans（小米 MiSans 字体许可），终端字体为 Kirk Mono（许可证写在字体文件首页）
+- 三台机型镜像的内核，均基于三星公开的内核源码构建，遵循 [GPL-2.0](https://www.gnu.org/licenses/old-licenses/gpl-2.0.html)：
+  - S21 Ultra（p3q）：[android_kernel_samsung_sm8350-p3q](https://github.com/yanzihan/android_kernel_samsung_sm8350-p3q)
+  - Z Flip4（b4q）：[android_kernel_samsung_sm8475](https://github.com/yanzihan/android_kernel_samsung_sm8475)、[android_kernel_samsung_b4q](https://github.com/yanzihan/android_kernel_samsung_b4q)
+  - S20+（y2q）：[not_samsung.sm8250-4.19](https://github.com/yanzihan/not_samsung.sm8250-4.19)
 
-## 许可证
+# 致谢
 
-[GPL-3.0-or-later](LICENSE)
+特别感谢：
+
+- **[Kirk Lin](https://github.com/kirklin)** —— [Skyward](https://github.com/kirklin/skyward)，本项目是在他的基础上改写的
+- *每一位在自己的手机上刷过每一个构建的测试者 ❤️*
