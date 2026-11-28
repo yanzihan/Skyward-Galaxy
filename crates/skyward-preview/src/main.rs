@@ -16,7 +16,7 @@ use skyward_ui::app::{
 };
 use skyward_ui::widgets::{self, Bar, Bolt, Cap, Layer};
 use skyward_ui::{editor, fmt, pages, Canvas, Ctx, Fonts, Lang, Theme};
-use skyward_vab::{BootSlots, FailureCode, Hold, Slot, SnapshotState, Standing};
+use skyward_vab::{Hold, Slot, SnapshotState};
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
@@ -448,7 +448,7 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 159] = [
+    let pages: [PageShot; 151] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
@@ -856,26 +856,8 @@ fn main() -> Result<()> {
         ("56-time-zone-light", Screen::TimeZone, false, &|_| {}),
         ("56-time-zone-dark-london", Screen::TimeZone, true, &|app| app.state.time_zone = 5),
         ("57-logs-light", Screen::Logs, false, &|_| {}),
-        ("113-update-light-waiting", Screen::Update, false, &|app| app.set_update(Standing::Waiting)),
-        ("114-update-dark-merging", Screen::Update, true, &|app| app.set_update(Standing::Merging(0.37))),
-        ("115-update-light-installed", Screen::Update, false, &|app| app.set_update(Standing::Installed(Slot::A))),
-        // Installed by an updater that has slot A start next only as it
-        // restarts the phone itself.
-        ("118-update-light-installed-unswitched", Screen::Update, false, &|app| {
-            app.set_update(Standing::Installed(Slot::A));
-            app.set_boot_slots(Ok(BootSlots { active: Slot::B, bootable: [false, true], successful: [false, true] }));
-        }),
-        ("116-update-dark-failed", Screen::Update, true, &|app| app.set_update(Standing::Failed(FailureCode::ExpectedMergeTarget))),
-        ("117-advanced-light-merged", Screen::Advanced, false, &|app| app.set_update(Standing::Merged)),
         ("58-license-light", Screen::License, false, &|_| {}),
         ("59-font-license-light", Screen::FontLicense, false, &|_| {}),
-        ("60-slot-dark", Screen::Slot, true, &|app| {
-            app.set_boot_slots(Ok(BootSlots { active: Slot::B, bootable: [false, true], successful: [true, true] }));
-            app.state.next_slot = Some(Slot::A);
-        }),
-        ("60-slot-light-unread", Screen::Slot, false, &|app| {
-            app.set_boot_slots(Err("android.hardware.boot.IBootControl/default is not running; the phone's boot control has to be started first".into()))
-        }),
         ("70-erase-light", Screen::Erase, false, &|app| {
             app.set_asked(reset_asked());
             app.erase_started(true, true, vec![Part::Data, Part::Metadata]);
@@ -1025,10 +1007,9 @@ fn main() -> Result<()> {
         ("185-home-search-folding-dark-late", Screen::Home, true, &|app, f| hold(app, f, 1900.0, 1790.0)),
         ("186-home-search-folded-light", Screen::Home, false, &|app, f| drag(app, f, 1900.0, 1750.0)),
         ("187-home-title-going-dark", Screen::Home, true, &|app, f| {
-            // The WLAN's row and a restart into the other slot make the page
-            // long enough to go on past the fold.
+            // The WLAN's row makes the page long enough to go on past the
+            // fold.
             app.state.wlan = Some(joined(Joining::Connected(router_link())));
-            app.set_boot_slots(Ok(BootSlots { active: Slot::A, bootable: [true, true], successful: [true, true] }));
             app.frame(f, &info);
             hold(app, f, 1900.0, 1700.0)
         }),
@@ -1098,16 +1079,14 @@ fn main() -> Result<()> {
         println!("wrote {}", path.display());
     }
 
-    // The home page's card with each notice it gives: a battery too low to
-    // install on, an update waiting to merge, and a restart into the other
-    // slot; the data partition still shut.
+    // The home page's card with a battery too low to install on, the data
+    // partition still shut.
     let battery = info.battery.clone().map(|b| Battery { level: 12, charge: Charge::Discharging, ..b });
-    let wanting = DeviceInfo { battery, snapshot: SnapshotState::Snapshotted, ..info.clone() };
+    let wanting = DeviceInfo { battery, ..info.clone() };
     for (name, dark) in [("188-home-notices-light", false), ("189-home-notices-dark", true)] {
         let mut app = App::new(Screen::Home, w, h, ppd);
         app.state.lang = lang;
         app.state.dark = dark;
-        app.set_boot_slots(Ok(BootSlots { active: Slot::A, bootable: [true, true], successful: [true, true] }));
         let path = out.join(format!("{name}.png"));
         write_png(&path, &whole_page(&mut app, &fonts, &wanting))?;
         println!("wrote {}", path.display());

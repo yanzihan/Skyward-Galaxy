@@ -66,20 +66,6 @@ mod tests {
     }
 
     #[test]
-    fn partitions_mount_while_an_update_waits_to_merge() {
-        let (f, mut i) = (fonts(), info());
-        i.snapshot = SnapshotState::Snapshotted;
-        let mut app = opened(Screen::Mount, &f, &i);
-        app.set_mounts(Ok(vec![
-            MountRow { base: "vendor".into(), point: "/vendor".into(), mounted: false, holders: Vec::new() },
-            MountRow { base: "odm".into(), point: "/odm".into(), mounted: true, holders: Vec::new() },
-        ]));
-        let frame = app.frame(&f, &i);
-        assert_eq!(frame.hits.iter().map(|h| h.action).collect::<Vec<_>>(), [Action::MountToggle(0), Action::MountToggle(1)]);
-        assert_eq!(tap(&mut app, &f, &i, Action::MountToggle(0)), vec![Effect::Mount("vendor".into())], "through its snapshot");
-    }
-
-    #[test]
     fn the_mount_page_toggles_each_partition() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Mount, &f, &i);

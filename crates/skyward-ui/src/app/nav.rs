@@ -90,8 +90,6 @@ impl App {
         let left = self.screen();
         match left {
             Screen::Mount => self.state.mount_failure = None,
-            // A slot picked and not switched to is put down.
-            Screen::Slot => self.state.next_slot = None,
             Screen::Files => {
                 if let Some(up) = self.state.files.up() {
                     return vec![Effect::ReadDir(up)];
@@ -271,7 +269,7 @@ impl App {
         match s {
             Screen::Mount => vec![Effect::ReadMounts],
             Screen::Filesystems => vec![Effect::ReadFilesystems],
-            Screen::Slot | Screen::Reboot => vec![Effect::ReadSlots],
+            Screen::Reboot => Vec::new(),
             Screen::Restore => vec![self.find_backups()],
             Screen::Files => vec![Effect::ReadDir(self.state.files.path.clone())],
             Screen::Choose(place) if self.state.place_open(place) => vec![Effect::ReadPlace(place, self.state.folder(s).path.clone())],
@@ -290,8 +288,6 @@ impl App {
                 }
             }
             Screen::Decrypt if matches!(self.state.data, Data::Closed | Data::Failed(_)) => self.open_data(),
-            // The page reads where an update the system installed stands.
-            Screen::Update => vec![Effect::ReadUpdate],
             // Skyward's own page asks GitHub the same way.
             Screen::SkywardUpdate if matches!(self.state.skyward_check, SkywardCheck::Idle | SkywardCheck::Failed(_)) && self.state.online() => {
                 self.state.skyward_check = SkywardCheck::Asking;
@@ -421,7 +417,7 @@ mod tests {
 
     #[test]
     fn every_unfinished_entry_now_opens_its_page() {
-        let (f, i) = (fonts(), DeviceInfo { slot: Some(Slot::B), ..info() });
+        let (f, i) = (fonts(), info());
         let routes: [(Screen, Screen); 13] = [
             (Screen::Home, Screen::Search),
             (Screen::Home, Screen::Backup),
@@ -442,8 +438,5 @@ mod tests {
             tap(&mut app, &f, &i, Action::Open(to));
             assert_eq!(app.screen(), to, "from {from:?}");
         }
-        let mut app = App::new(Screen::Reboot, W, H, PPD);
-        tap(&mut app, &f, &i, Action::Open(Screen::Slot));
-        assert_eq!(app.screen(), Screen::Slot);
     }
 }

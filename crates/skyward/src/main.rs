@@ -20,8 +20,6 @@ mod input;
 #[cfg(target_os = "android")]
 mod keys;
 #[cfg(target_os = "android")]
-mod merge;
-#[cfg(target_os = "android")]
 mod partwork;
 #[cfg(target_os = "android")]
 mod pty;
@@ -113,10 +111,6 @@ enum Cmd {
     /// snapshot as libsnapshot keeps it and as the kernel maps it, and the
     /// kernel's snapshot targets.
     Update,
-    /// Merge the update into the slot the phone runs from, starting the
-    /// merge where it has not begun, and follow it to its end.
-    #[cfg(target_os = "android")]
-    Merge,
     /// Keep the configuration's programs that this phone runs, and those
     /// its partitions name for its keys, going until stopped.
     #[cfg(target_os = "android")]
@@ -330,14 +324,6 @@ fn main() -> Result<()> {
         Cmd::Mkfs { device, filesystem } => skyward_block::erase::make(&device, &filesystem, &[], false),
         Cmd::Lp { super_dev, slot } => lp(&super_dev, slot),
         Cmd::Update => update(),
-        #[cfg(target_os = "android")]
-        Cmd::Merge => {
-            let slot = booted_slot()?;
-            let start = skyward_vab::standing(slot)? == skyward_vab::Standing::Waiting;
-            let end = merge::run(slot, start, &mut |m| println!("{m:?}"))?;
-            println!("ended {end:?}");
-            Ok(())
-        }
         Cmd::Identify { file } => identify(&file),
         Cmd::Mount => {
             let mounts = skyward_vab::mount_partitions(booted_slot()?)?;

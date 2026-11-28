@@ -287,10 +287,6 @@ impl App {
                     return vec![Effect::ExportLogs { recovery, kernel, storage }];
                 }
             }
-            Action::PickSlot(slot) => {
-                self.state.next_slot = Some(slot);
-                self.refresh();
-            }
             Action::Type(cap) if self.screen() == Screen::Terminal => return self.term_typed(cap),
             Action::Type(cap) if self.screen() == Screen::Editor => self.edit_typed(cap),
             Action::Type(cap) => return self.type_key(cap, now),
@@ -724,23 +720,7 @@ impl App {
                 let (entry, _) = self.state.restore.as_ref().expect("the restore page shows a backup");
                 fx.push(Effect::DeleteBackup { place: entry.place, name: entry.name.clone() });
             }
-            Confirm::Slot => match (&self.state.boot_slots, self.state.next_slot) {
-                (Some(Ok(slots)), Some(pick)) if pick != slots.active => fx.push(Effect::SetSlot(pick)),
-                (Some(Ok(slots)), _) => {
-                    let slot = slots.active.letter();
-                    let said = tr!(l, "下次已从槽位 {slot} 启动", "下次已從槽位 {slot} 啟動", "Slot {slot} already starts next");
-                    self.say(&said, now);
-                }
-                _ => self.say(l.pick(["无法读取启动槽位", "無法讀取啟動槽位", "Couldn't read the boot slots"]), now),
-            },
             Confirm::FactoryReset => fx.push(Effect::FactoryReset),
-            Confirm::Merge => {
-                if self.state.update == Standing::Waiting {
-                    self.state.update = Standing::Merging(0.0);
-                    self.refresh();
-                    fx.push(Effect::Merge);
-                }
-            }
             Confirm::DeleteEntry => fx.push(Effect::Delete(self.entry_path())),
             // The partition has to be open; whether its users have unlocked
             // their own files makes no difference.

@@ -15,7 +15,7 @@ use skyward_net::reach::Reach;
 use skyward_net::Unanswered;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Joined, Power, Stage as WlanStage, Wlan};
-use skyward_vab::{Hold, Slot, SnapshotState, Standing};
+use skyward_vab::{Hold, Slot, SnapshotState};
 use std::sync::OnceLock;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -238,69 +238,6 @@ pub fn battery_low(l: Lang, level: u8, charging: bool) -> (String, String) {
     )
 }
 
-/// The home page's word that the phone restarts from the slot it does not
-/// run from now.
-pub fn next_boot(l: Lang, next: Slot, now: Slot) -> (String, String) {
-    let (next, now) = (next.letter(), now.letter());
-    (
-        tr!(l, "重启后从 {next} 槽位启动", "重新啟動後從 {next} 槽位啟動", "Restarts from slot {next}"),
-        tr!(l, "当前运行的是 {now} 槽位", "目前執行的是 {now} 槽位", "Running from slot {now} now"),
-    )
-}
-
-/// Why the slot to start next stays as an update in flight set it; `None`
-/// when none is.
-pub fn snapshot_slot_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
-    let text = match s {
-        SnapshotState::None => return None,
-        SnapshotState::Snapshotted | SnapshotState::Merging => {
-            ["更新合并完成前，暂不切换启动槽位。", "更新合併完成前，暫不切換啟動槽位。", "The boot slot isn't switched until the update merges."]
-        }
-        SnapshotState::MergeFailed => {
-            ["在系统中处理完成前，暂不切换启动槽位。", "在系統中處理完成前，暫不切換啟動槽位。", "The boot slot isn't switched until the system deals with the update."]
-        }
-        SnapshotState::Unknown => {
-            ["读取到更新状态前，暂不切换启动槽位。", "讀取到更新狀態前，暫不切換啟動槽位。", "The boot slot isn't switched until the update's status can be read."]
-        }
-    };
-    Some(l.pick(text))
-}
-
-/// What the recovery says as it starts, of a switch between the systems
-/// that a restart or a loss of power cut off: finished, or why not.
-pub fn switch_resumed(l: Lang) -> &'static str {
-    l.pick(["已完成上次中断的系统切换", "已完成上次中斷的系統切換", "The switch of systems cut off last time is finished"])
-}
-
-pub fn switch_unfinished(l: Lang, why: &str) -> String {
-    tr!(l, "上次中断的系统切换未能完成：{why}", "上次中斷的系統切換未能完成：{why}", "The switch of systems cut off last time couldn't be finished: {why}")
-}
-
-/// Why the second system does not start yet while an update is in flight,
-/// which the main system has to start once more to merge; `None` when none
-/// is.
-pub fn snapshot_system_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
-    let text = match s {
-        SnapshotState::None => return None,
-        SnapshotState::Snapshotted | SnapshotState::Merging => [
-            "系统更新合并完成前，暂不切换到第二系统。请先启动主系统，等待更新合并完成。",
-            "系統更新合併完成前，暫不切換到第二系統。請先啟動主系統，等待更新合併完成。",
-            "The second system doesn't start until the system update merges. Start the main system first, and let the update merge.",
-        ],
-        SnapshotState::MergeFailed => [
-            "在主系统中处理完成更新前，暂不切换到第二系统。",
-            "在主系統中處理完成更新前，暫不切換到第二系統。",
-            "The second system doesn't start until the main system deals with the update.",
-        ],
-        SnapshotState::Unknown => [
-            "读取到更新状态前，暂不切换到第二系统。",
-            "讀取到更新狀態前，暫不切換到第二系統。",
-            "The second system doesn't start until the update's status can be read.",
-        ],
-    };
-    Some(l.pick(text))
-}
-
 /// What an install script that writes to super does to an update in
 /// flight; `None` when none is known to be.
 pub fn snapshot_script_note(l: Lang, s: &SnapshotState) -> Option<&'static str> {
@@ -398,79 +335,6 @@ pub fn backup_refusal(l: Lang, r: &BackupRefusal, restore: bool) -> String {
             ])
             .into(),
     }
-}
-
-/// What the update page says of an update standing so, and the line under
-/// it on what comes next; `next` is the slot the bootloader starts next,
-/// where the boot control could tell.
-pub fn update(l: Lang, s: &Standing, next: Option<Slot>) -> (&'static str, Option<String>) {
-    let line = |text: Text| Some(l.pick(text).to_string());
-    match s {
-        Standing::None => (l.pick(["暂无待合并的更新", "沒有待合併的更新", "No update waiting to merge"]), None),
-        Standing::Unknown => (
-            l.pick(["无法读取更新状态", "無法讀取更新狀態", "Couldn't read the update's status"]),
-            line(["无法读取 /metadata 中的更新记录", "無法讀取 /metadata 中的更新記錄", "Couldn't read the update's records in /metadata"]),
-        ),
-        Standing::Writing => (
-            l.pick(["更新未写入完成", "更新尚未寫入完成", "The update isn't fully written"]),
-            line(["启动系统后将继续安装", "啟動系統後將繼續安裝", "Installing goes on once the system starts"]),
-        ),
-        Standing::Installed(installed) => {
-            let slot = installed.letter();
-            let detail = match next {
-                Some(next) if next == *installed => tr!(
-                    l,
-                    "重启后将从槽位 {slot} 启动新系统，启动后自动合并",
-                    "重新啟動後將從槽位 {slot} 啟動新系統，啟動後自動合併",
-                    "After a reboot the new system starts from slot {slot}, and merges once it has started"
-                ),
-                Some(_) => tr!(
-                    l,
-                    "需在系统的「系统更新」中重启，才会从槽位 {slot} 启动新系统",
-                    "需在系統的「系統更新」中重新啟動，才會從槽位 {slot} 啟動新系統",
-                    "Reboot from the system's System update to start slot {slot}'s new system"
-                ),
-                None => tr!(
-                    l,
-                    "从槽位 {slot} 启动新系统后将自动合并",
-                    "從槽位 {slot} 啟動新系統後將自動合併",
-                    "Merges once slot {slot}'s new system starts"
-                ),
-            };
-            (l.pick(["更新已安装", "更新已安裝", "Update installed"]), Some(detail))
-        }
-        Standing::Waiting => (
-            l.pick(["更新等待合并", "更新等待合併", "Update waiting to merge"]),
-            line(["启动新系统后将自动合并，也可以在此合并", "啟動新系統後將自動合併，也可以在此合併", "Merges once the new system starts, or can be merged here"]),
-        ),
-        Standing::Compressed => (
-            l.pick(["更新等待合并", "更新等待合併", "Update waiting to merge"]),
-            line(["此类更新需在系统中合并，启动系统后将自动合并", "這類更新需在系統中合併，啟動系統後將自動合併", "An update of this kind merges in the system, once it starts"]),
-        ),
-        Standing::Merging(_) => (l.pick(["正在合并更新", "正在合併更新", "Merging the update"]), None),
-        Standing::Failed(code) => (
-            l.pick(["更新合并失败", "更新合併失敗", "The update failed to merge"]),
-            Some(tr!(l, "重启后将继续合并（{code:?}）", "重新啟動後將繼續合併（{code:?}）", "Merging goes on after a reboot ({code:?})")),
-        ),
-        Standing::Merged => (
-            l.pick(["更新已合并", "更新已合併", "Update merged"]),
-            line(["下次启动系统时将清理更新留下的文件", "下次啟動系統時將清除更新留下的檔案", "The files the update left are cleared when the system next starts"]),
-        ),
-    }
-}
-
-/// Where an update standing so is, beside the entry of its page.
-pub fn update_value(l: Lang, s: &Standing) -> &'static str {
-    l.pick(match s {
-        Standing::None => ["暂无", "無", "None"],
-        Standing::Unknown => ["无法读取", "無法讀取", "Unreadable"],
-        Standing::Writing => ["未写入完成", "尚未寫入完成", "Not fully written"],
-        Standing::Installed(_) => ["已安装", "已安裝", "Installed"],
-        Standing::Waiting | Standing::Compressed => ["等待合并", "等待合併", "Waiting to merge"],
-        Standing::Merging(_) => ["正在合并", "正在合併", "Merging"],
-        Standing::Failed(_) => ["合并失败", "合併失敗", "Merge failed"],
-        Standing::Merged => ["已合并", "已合併", "Merged"],
-    })
 }
 
 pub fn data(l: Lang, d: &Data) -> &'static str {
@@ -1402,11 +1266,6 @@ pub fn transfer_stopped(l: Lang, why: &str) -> String {
     tr!(l, "文件传输已停止：{why}", "檔案傳輸已停止：{why}", "File transfer stopped: {why}")
 }
 
-/// Merging the update failed, as the system says why.
-pub fn merge_failed(l: Lang, why: &str) -> String {
-    tr!(l, "未能合并更新：{why}", "無法合併更新：{why}", "Couldn't merge the update: {why}")
-}
-
 /// What work that takes a program of the installed system's `base`
 /// partition asks while that partition is not mounted.
 pub fn mount_first(l: Lang, base: &str) -> String {
@@ -1789,19 +1648,6 @@ mod tests {
         assert_eq!(Verb::of(&PartKind::Disable).incomplete(Lang::En), "Wipe incomplete");
         assert_eq!(item_end(Lang::En, &ItemEnd::Failed(None), Verb::of(&PartKind::Remake("f2fs".into()))), "Format failed");
         assert_eq!(item_end(Lang::Hant, &ItemEnd::Fixed, repair), "已修復");
-    }
-
-    #[test]
-    fn an_installed_update_says_whether_its_slot_starts_next() {
-        let installed = Standing::Installed(Slot::A);
-        assert_eq!(update(HANS, &installed, Some(Slot::A)).1.unwrap(), "重启后将从槽位 A 启动新系统，启动后自动合并");
-        assert_eq!(
-            update(HANS, &installed, Some(Slot::B)).1.unwrap(),
-            "需在系统的「系统更新」中重启，才会从槽位 A 启动新系统",
-            "the system's updater has not had slot A start next yet"
-        );
-        assert_eq!(update(HANS, &installed, None).1.unwrap(), "从槽位 A 启动新系统后将自动合并", "the boot control could not tell");
-        assert_eq!(update(Lang::En, &installed, Some(Slot::A)).1.unwrap(), "After a reboot the new system starts from slot A, and merges once it has started");
     }
 
     #[test]

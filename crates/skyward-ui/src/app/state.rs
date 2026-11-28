@@ -87,12 +87,6 @@ pub struct State {
     /// Where the logs go: 0 for the temporary folder, 1 for internal
     /// storage.
     pub logs_to: usize,
-    /// What the phone's boot control holds of the slots, as the runtime
-    /// last read it for the slot or reboot page, or why it could not.
-    pub boot_slots: Option<Result<BootSlots, String>>,
-    /// The slot picked on the slot page to start next; with none picked,
-    /// the page shows the one the boot control starts next.
-    pub next_slot: Option<Slot>,
     /// Where the data partition stands, and what is typed at the screen
     /// lock its users' own files wait on.
     pub data: Data,
@@ -147,9 +141,6 @@ pub struct State {
     pub fs_action: FsAction,
     /// Work on whole partitions under way, or how it last ended.
     pub part_work: Option<PartWork>,
-    /// Where an update the system installed stands, as the runtime last
-    /// read it.
-    pub update: Standing,
     /// The WLAN, as the runtime last told it; none on a phone whose WLAN the
     /// recovery does not bring up.
     pub wlan: Option<Wlan>,
@@ -210,8 +201,6 @@ impl Default for State {
             backup_job: None,
             logs: [true, true],
             logs_to: 0,
-            boot_slots: None,
-            next_slot: None,
             data: Data::Closed,
             code: String::new(),
             search: String::new(),
@@ -236,7 +225,6 @@ impl Default for State {
             fs_chosen: 0,
             fs_action: FsAction::Repair,
             part_work: None,
-            update: Standing::None,
             wlan: None,
             wifi: Vec::new(),
             joining: None,

@@ -1,6 +1,6 @@
 use crate::app::{
     Action, BackupAt, BackupEnd, BackupJob, ClashChoice, Confirm, Damage, Data, Dock, EraseStop, Field, FileKind, FileOp, FileTask, Fold,
-    Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Pick, Place, Rows, Screen, SkywardCheck, SkywardEnd,
+    Folder, Frame, FsAction, FsChoice, FsRow, HeroArt, Hit, Install, JobEnd, Keys, Place, Rows, Screen, SkywardCheck, SkywardEnd,
     SkywardJob, SkywardStage, Slider, Source, State, Switch, Target, UsbDrive, UsbLink, Wipe, ADDABLE, BACKUP_PARTS,
     DATA_ERASED, DATA_PARTITION, FASTBOOT_CHOICES, SCREEN_OFF, TARGETS, TIME_ZONES, USB_DRIVE_UNREADABLE, USB_DRIVE_WANTED, WIPES, installs,
 };
@@ -23,7 +23,6 @@ use skyward_install::{Outcome, Reflash, Refusal, Stage};
 use skyward_net::download::Progress;
 use skyward_net::supplicant::Security;
 use skyward_net::wlan::{Bands, Network, Power, Stage as Joining};
-use skyward_vab::{Slot, Standing};
 use std::path::Path;
 
 // The colours the stock Settings fills its icons' tiles with, the same in
@@ -90,11 +89,9 @@ pub fn render(screen: Screen, cx: &Ctx) -> Frame {
         Screen::Language => language(cx),
         Screen::TimeZone => time_zone(cx),
         Screen::Logs => logs(cx),
-        Screen::Update => update(cx),
         Screen::SkywardUpdate => skyward_update(cx),
         Screen::License => license(cx),
         Screen::FontLicense => font_license(cx),
-        Screen::Slot => slot(cx),
         Screen::Fastboot => fastboot(cx),
         Screen::Erase => erase(cx),
         Screen::CantStart => cant_start(cx),
@@ -123,13 +120,11 @@ pub fn confirm_label(which: Confirm, s: &State) -> (&'static str, bool) {
         Confirm::Flash => (["滑动以刷入", "滑動以刷入", "Slide to flash"], true),
         Confirm::Backup => (["滑动以备份", "滑動以備份", "Slide to back up"], false),
         Confirm::Restore => (["滑动以恢复", "滑動以還原", "Slide to restore"], true),
-        Confirm::Slot => (["滑动以切换", "滑動以切換", "Slide to switch"], true),
         Confirm::FactoryReset => (["滑动以恢复出厂设置", "滑動以恢復原廠設定", "Slide to factory reset"], true),
         Confirm::DeleteEntry | Confirm::DeleteBackup => (["滑动以删除", "滑動以刪除", "Slide to delete"], true),
         Confirm::Install => (INSTALL, false),
         Confirm::InstallWipe => (["滑动以安装并清除", "滑動以安裝並清除", "Slide to install and wipe"], true),
         Confirm::RunScript => (INSTALL, true),
-        Confirm::Merge => (["滑动以合并", "滑動以合併", "Slide to merge"], true),
         Confirm::Relabel => (["滑动以修复", "滑動以修復", "Slide to fix"], true),
     };
     (s.lang.pick(label), danger)
@@ -222,14 +217,9 @@ pub fn home(cx: &Ctx) -> Frame {
         None => i.codename.clone(),
     };
     // Under the phone's name the card holds only what asks for something to
-    // be done: a battery too low to install on, an update waiting to merge,
-    // and a restart into the slot the system does not run from now.
+    // be done: a battery too low to install on.
     let low = match i.battery.as_ref().and_then(skyward_install::battery_refusal) {
         Some(Refusal::Battery { level, charging }) => Some(fmt::battery_low(l, level, charging)),
-        _ => None,
-    };
-    let next = match (i.slot, &cx.state.boot_slots) {
-        (Some(now), Some(Ok(slots))) if slots.active != now => Some(fmt::next_boot(l, slots.active, now)),
         _ => None,
     };
     let mut rows = Vec::new();
@@ -237,14 +227,6 @@ pub fn home(cx: &Ctx) -> Frame {
     if let Some((title, note)) = &low {
         rows.push(Row::new(title).icon(RED, Icon::Battery).subtitle(note).trail(Trail::None));
         opens.push(None);
-    }
-    if let Some(note) = fmt::snapshot_note(l, &i.snapshot) {
-        rows.push(Row::new(fmt::snapshot(l, &i.snapshot)).icon(ORANGE, Icon::Layers).subtitle(note).trail(Trail::Arrow));
-        opens.push(Some(Action::Open(Screen::Update)));
-    }
-    if let Some((title, note)) = &next {
-        rows.push(Row::new(title).icon(ORANGE, Icon::Power).subtitle(note).trail(Trail::Arrow));
-        opens.push(Some(Action::Open(Screen::Slot)));
     }
     let card = widgets::device_card(&mut c, t, f, y, &i.model, &sub, &rows);
     out.push(Hit { rect: card.rows[0], action: Action::Open(Screen::About) });
@@ -298,12 +280,6 @@ pub fn home(cx: &Ctx) -> Frame {
     // away.
     let height = fitted(t, system.bottom).max(t.m.h + fold.span.ceil() as u32);
     Frame { back: false, fold: Some(fold), ..Frame::new(t, c.crop_height(height), out, HOME_TITLE, cards_top) }
-}
-
-/// What the advanced page says beside its system update entry: where an
-/// update the system installed stands.
-fn update_value(cx: &Ctx) -> &'static str {
-    fmt::update_value(cx.state.lang, &cx.state.update)
 }
 
 /// Preferences, opening with the stock「显示与亮度」theme previews.
@@ -810,21 +786,6 @@ pub fn reboot(cx: &Ctx) -> Frame {
     let picks: Vec<Action> = (0..TARGETS.len()).map(Action::RebootTarget).collect();
     out.extend(hits(&targets.rows, &picks));
     y = targets.bottom;
-    if let Some(slot) = cx.info.slot {
-        let next = match &s.boot_slots {
-            Some(Ok(slots)) if slots.active == slot => {
-                let slot = slot.letter();
-                tr!(l, "{slot}（当前）", "{slot}（目前）", "{slot} (current)")
-            }
-            Some(Ok(slots)) => slots.active.letter().to_string(),
-            Some(Err(_)) => l.pick(UNREADABLE).to_string(),
-            None => String::new(),
-        };
-        y = widgets::section(&mut c, t, f, y, l.pick(["槽位", "槽位", "Slot"]));
-        let slots = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(["下次启动", "下次啟動", "Next boot"])).trail(Trail::Value(&next))]);
-        out.extend(hits(&slots.rows, &[Action::Open(Screen::Slot)]));
-        y = slots.bottom;
-    }
     let (label, danger) = confirm_label(Confirm::Reboot, cx.state);
     let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
     out.push(Hit { rect: track, action: Action::Confirm(Confirm::Reboot) });
@@ -1027,15 +988,6 @@ fn script_output(c: &mut Canvas, cx: &Ctx, y: f32, rows: &mut Option<Rows>) -> f
     y
 }
 
-fn pick_title(l: Lang, pick: Pick, current: Option<Slot>) -> String {
-    let letter = |s: Option<Slot>| s.map(|s| format!(" {}", s.letter())).unwrap_or_default();
-    match pick {
-        Pick::Current => format!("{}{}", l.pick(CURRENT_SLOT), letter(current)),
-        Pick::Other => format!("{}{}", l.pick(["另一个槽位", "另一個槽位", "Other slot"]), letter(current.map(Slot::other))),
-        Pick::Both => l.pick(["两个槽位", "兩個槽位", "Both slots"]).into(),
-    }
-}
-
 /// Words the installing page says of more than one of its steps.
 const SWITCHING_USB: Text = ["正在切换 USB 模式", "正在切換 USB 模式", "Switching USB mode"];
 const READING_FILE: Text = ["正在读取文件", "正在讀取檔案", "Reading the file"];
@@ -1173,20 +1125,7 @@ pub fn installing(cx: &Ctx) -> Frame {
             let parts = widgets::list(&mut c, t, f, y, &rows);
             let choose: Vec<Action> = (0..choice.partitions.len()).map(Action::FlashPartition).collect();
             out.extend(hits(&parts.rows, &choose));
-            // A phone without slots has one place each image can go, so
-            // there is nothing to pick between.
-            let bottom = match i.slot {
-                Some(_) => {
-                    let y = widgets::section(&mut c, t, f, parts.bottom, l.pick(["槽位", "槽位", "Slot"]));
-                    let titles = Pick::ALL.map(|p| pick_title(l, p, i.slot));
-                    let rows: Vec<Row> =
-                        Pick::ALL.iter().zip(&titles).map(|(p, title)| Row::new(title).trail(Trail::Check(*p == choice.pick))).collect();
-                    let picks = widgets::list(&mut c, t, f, y, &rows);
-                    out.extend(hits(&picks.rows, &Pick::ALL.map(Action::FlashSlots)));
-                    picks.bottom
-                }
-                None => parts.bottom,
-            };
+            let bottom = parts.bottom;
             let (label, danger) = confirm_label(Confirm::Flash, cx.state);
             let track = widgets::confirm(&mut c, t, f, bottom + t.m.dp(28.0), label, danger, s.confirm);
             out.push(Hit { rect: track, action: Action::Confirm(Confirm::Flash) });
@@ -2131,7 +2070,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Row::new(l.pick(RELABEL)).icon(PURPLE, Icon::Shield),
         Row::new(l.pick(FILESYSTEMS)).icon(RED, Icon::Mount),
         Row::new(l.pick(LOGS)).icon(ORANGE, Icon::Log),
-        Row::new(l.pick(UPDATE)).icon(GREEN, Icon::Layers).trail(Trail::Value(update_value(cx))),
     ]);
     let out = hits(&tools.rows, &[
         Action::Open(Screen::Files),
@@ -2139,7 +2077,6 @@ pub fn advanced(cx: &Ctx) -> Frame {
         Action::Open(Screen::Relabel),
         Action::Open(Screen::Filesystems),
         Action::Open(Screen::Logs),
-        Action::Open(Screen::Update),
     ]);
     Frame::new(t, c, out, l.pick(ADVANCED), top)
 }
@@ -2464,62 +2401,6 @@ pub fn part_work(cx: &Ctx) -> Frame {
 }
 
 const ACTIONS: Text = ["操作", "操作", "Actions"];
-
-/// The system on the phone now; the newest system the phone maker's
-/// server knows, and downloading its full package to install it; and
-/// where an update the system installed stands, merging it into the slot it
-/// went to: how far a merge under way has come, and a swipe to merge one
-/// that waits there for the system to start it.
-pub fn update(cx: &Ctx) -> Frame {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let mut c = long_page(cx);
-    let top = t.m.content_top;
-    let mut out = Vec::new();
-    if let Standing::Merging(done) = s.update {
-        let share = done as f32;
-        let p = percent(share);
-        let detail = tr!(l, "已完成 {p}%", "已完成 {p}%", "{p}% done");
-        let y = widgets::progress_card(&mut c, t, f, top, l.pick(["正在合并更新", "正在合併更新", "Merging the update"]), &detail, Some(share));
-        let note = l.pick([
-            "合并完成前，暂不刷写 super 中的分区。返回后将继续合并。",
-            "合併完成前，暫不刷寫 super 中的分割區。返回後將繼續合併。",
-            "Partitions in super aren't flashed until it merges. Merging goes on after going back.",
-        ]);
-        let y = widgets::footnote(&mut c, t, f, y, note);
-        return Frame::new(t, fit(c, t, y), out, l.pick(UPDATE), top);
-    }
-    let mut y = top;
-    if let Some(v) = &i.os_version {
-        y = widgets::section_first(&mut c, t, f, y, l.pick(["本机", "本機", "This phone"]));
-        y = widgets::info_card(&mut c, t, f, y, &[(l.pick(["当前版本", "目前版本", "Current version"]), v.clone())]);
-    }
-    let next = match &s.boot_slots {
-        Some(Ok(slots)) => Some(slots.active),
-        _ => None,
-    };
-    let (title, detail) = fmt::update(l, &s.update, next);
-    let color = match s.update {
-        Standing::None => SLATE,
-        Standing::Merged => GREEN,
-        Standing::Failed(_) | Standing::Unknown => RED,
-        _ => ORANGE,
-    };
-    let mut row = Row::new(title).icon(color, Icon::Layers).trail(Trail::None);
-    if let Some(detail) = &detail {
-        row = row.subtitle(detail);
-    }
-    let merging = l.pick(["更新合并", "更新合併", "Merging"]);
-    y = if y == top { widgets::section_first(&mut c, t, f, y, merging) } else { widgets::section(&mut c, t, f, y, merging) };
-    y = widgets::list(&mut c, t, f, y, &[row]).bottom;
-    if s.update == Standing::Waiting {
-        let (label, danger) = confirm_label(Confirm::Merge, cx.state);
-        let track = widgets::confirm(&mut c, t, f, y + t.m.dp(28.0), label, danger, s.confirm);
-        out.push(Hit { rect: track, action: Action::Confirm(Confirm::Merge) });
-        let note = l.pick(["合并后无法回到更新前的系统。", "合併後無法回到更新前的系統。", "Once merged, the system from before the update can't come back."]);
-        y = widgets::footnote(&mut c, t, f, track.y + track.h, note);
-    }
-    Frame::new(t, fit(c, t, y), out, l.pick(UPDATE), top)
-}
 
 const CHECKING: Text = ["正在检查更新", "正在檢查更新", "Checking for updates"];
 const CHECK_FOR_UPDATES: Text = ["检查更新", "檢查更新", "Check for updates"];
@@ -3444,65 +3325,6 @@ pub fn font_license(cx: &Ctx) -> Frame {
     ]);
     let bottom = widgets::paragraph(&mut c, t, f, y + t.m.dp(4.0), mono);
     Frame::new(t, fit(c, t, bottom), Vec::new(), l.pick(FONTS), top)
-}
-
-const BOOT_SLOT: Text = ["启动槽位", "啟動槽位", "Boot slot"];
-
-/// Which slot the phone starts from next, as the boot control holds it,
-/// and what it holds of each; picking the other and swiping switches.
-/// While an update is in flight the slot stays as the update set it.
-pub fn slot(cx: &Ctx) -> Frame {
-    let (t, f, s, i, l) = (cx.t, cx.f, cx.state, cx.info, cx.state.lang);
-    let mut c = page(cx);
-    let mut out = Vec::new();
-    let top = t.m.content_top;
-    let title = l.pick(BOOT_SLOT);
-    let Some(current) = i.slot else {
-        widgets::list(&mut c, t, f, top, &[Row::new(l.pick(["本机没有 A/B 槽位", "本機沒有 A/B 槽位", "This phone has no A/B slots"])).trail(Trail::None)]);
-        return Frame::new(t, c, out, title, top);
-    };
-    let slots = match &s.boot_slots {
-        Some(Ok(slots)) => *slots,
-        Some(Err(why)) => {
-            let list = widgets::list(&mut c, t, f, top, &[Row::new(l.pick(["无法读取启动槽位", "無法讀取啟動槽位", "Couldn't read the boot slots"])).trail(Trail::None)]);
-            widgets::footnote(&mut c, t, f, list.bottom, why);
-            return Frame::new(t, c, out, title, top);
-        }
-        None => return Frame::new(t, c, out, title, top),
-    };
-    let chosen = s.next_slot.unwrap_or(slots.active);
-    let y = widgets::section_first(&mut c, t, f, top, l.pick(["下次启动", "下次啟動", "Next boot"]));
-    let titles = [Slot::A, Slot::B].map(|slot| {
-        let slot = slot.letter();
-        tr!(l, "槽位 {slot}", "槽位 {slot}", "Slot {slot}")
-    });
-    let subs = [Slot::A, Slot::B].map(|slot| {
-        let k = slot.number() as usize;
-        let which = l.pick(if slot == current { ["当前运行的系统", "目前執行的系統", "The system running now"] } else { ["另一个槽位", "另一個槽位", "The other slot"] });
-        match (slots.bootable[k], slots.successful[k]) {
-            (false, _) => tr!(l, "{which}，已标记为无法启动", "{which}，已標記為無法啟動", "{which}, marked unbootable"),
-            (true, false) => tr!(l, "{which}，尚未完整启动过", "{which}，尚未完整啟動過", "{which}, not yet fully started"),
-            (true, true) => which.to_string(),
-        }
-    });
-    let rows: Vec<Row> =
-        [Slot::A, Slot::B].iter().enumerate().map(|(k, &slot)| Row::new(&titles[k]).subtitle(&subs[k]).trail(Trail::Check(slot == chosen))).collect();
-    let list = widgets::list(&mut c, t, f, y, &rows);
-    out.extend(hits(&list.rows, &[Slot::A, Slot::B].map(Action::PickSlot)));
-    if let Some(note) = fmt::snapshot_slot_note(l, &i.snapshot) {
-        widgets::footnote(&mut c, t, f, list.bottom, note);
-        return Frame::new(t, c, out, title, top);
-    }
-    let note = l.pick([
-        "另一个槽位中没有完整的系统时，切换后将无法开机。",
-        "另一個槽位中沒有完整的系統時，切換後將無法開機。",
-        "If the other slot holds no whole system, the phone won't start after switching.",
-    ]);
-    let y = widgets::footnote(&mut c, t, f, list.bottom, note);
-    let (label, danger) = confirm_label(Confirm::Slot, cx.state);
-    let track = widgets::confirm(&mut c, t, f, y + t.m.dp(24.0), label, danger, s.confirm);
-    out.push(Hit { rect: track, action: Action::Confirm(Confirm::Slot) });
-    Frame::new(t, c, out, title, top)
 }
 
 /// The phone's own fastbootd serving the computer: whether it runs, how far

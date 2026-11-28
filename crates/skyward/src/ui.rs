@@ -4,7 +4,6 @@ use crate::filework;
 use crate::haptics::Haptics;
 use crate::relabel;
 use crate::input::{monotonic_ms, Event, Inputs};
-use crate::merge;
 use crate::partwork;
 use crate::pty;
 use crate::readings::{Reading, Readings};
@@ -37,7 +36,6 @@ use skyward_ui::app::{
 use skyward_ui::settings::Keeper;
 use skyward_ui::surface::kms::KmsSurface;
 use skyward_ui::{Canvas, Fonts, Lang, Surface};
-use skyward_vab::{Merge, Standing};
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::io::Write;
@@ -979,33 +977,6 @@ fn read_mounts(services: &[Service]) -> Result<Vec<skyward_ui::app::MountRow>> {
     Ok(rows)
 }
 
-/// What the phone's boot control holds of the slots, or why it cannot be
-/// asked.
-fn read_slots() -> Result<skyward_vab::BootSlots, String> {
-    let read = || -> Result<skyward_vab::BootSlots> {
-        let (binder, hardware) = (skyward_binder::driver::Binder::open()?, skyward_binder::driver::Binder::hardware()?);
-        let control = skyward_vab::boot::BootControl::open(&binder, &hardware)?;
-        control.slots()
-    };
-    read().map_err(|e| format!("{e:#}"))
-}
-
-/// Have the bootloader start `slot` next and give what the boot control
-/// holds of the slots then, unless an update is in flight: it set the
-/// slot it needs itself.
-fn set_slot(slot: skyward_vab::Slot) -> Result<skyward_vab::BootSlots, String> {
-    let set = || -> Result<skyward_vab::BootSlots> {
-        let state = skyward_vab::snapshot_state()?;
-        ensure!(state == skyward_vab::SnapshotState::None, "an update is in flight ({state:?}), and it set the slot it needs");
-        let (binder, hardware) = (skyward_binder::driver::Binder::open()?, skyward_binder::driver::Binder::hardware()?);
-        let control = skyward_vab::boot::BootControl::open(&binder, &hardware)?;
-        control.set_active(slot)?;
-        skyward_sys::kmsg(&format!("slot {} starts next", slot.letter()))?;
-        control.slots()
-    };
-    set().map_err(|e| format!("{e:#}"))
-}
-
 /// What has to happen before an update writes over the installed system's
 /// partitions: the booted slot's partitions come off, and whatever runs
 /// from them is stopped. Pinning the programs' files in memory, as the
@@ -1179,10 +1150,6 @@ struct Pages<'a> {
     relabeler: Option<filework::Worker>,
     /// Backing up or restoring under way.
     backuper: Option<backup::Worker>,
-    /// An update's merge followed: one the recovery found under way, which
-    /// the kernel took up again as the snapshots were mapped, or one started
-    /// on the update page.
-    merger: Option<merge::Merger>,
     /// The DNS servers the network joined gave, for looking names up.
     servers: Servers,
     /// The WLAN, on a phone whose driver the recovery brings up.
@@ -1289,11 +1256,6 @@ impl<'a> Pages<'a> {
             if app.state.language_chosen { "the language chosen" } else { "with none chosen" },
             locale.unwrap_or("none")
         ))?;
-        // The home page tells of a restart into the slot the system does not
-        // run from now: an update or a switch left for the next boot.
-        if info.slot.is_some() {
-            app.set_boot_slots(read_slots());
-        }
         app.set_asked(asked(&request));
         let screen = Canvas::new(w, h);
         // A page sliding over another draws on three screens' worth of canvas
@@ -1389,7 +1351,6 @@ impl<'a> Pages<'a> {
             worker: None,
             relabeler: None,
             backuper: None,
-            merger: None,
             servers: Arc::new(Mutex::new(Vec::new())),
             wlan: None,
             wlan_on,
@@ -1472,14 +1433,6 @@ impl<'a> Pages<'a> {
             skyward_sys::kmsg(&format!("the port did not take file transfer: {e:#}"))?;
             self.app.report(&format!("{e:#}"), monotonic_ms());
         }
-        if let Some(slot) = self.info.slot {
-            let standing = skyward_vab::standing(slot)?;
-            if matches!(standing, Standing::Merging(_)) && skyward_vab::snapshots_mapped(slot)? {
-                skyward_sys::kmsg("the update's merge goes on")?;
-                self.merger = Some(merge::Merger::start(slot, false)?);
-            }
-            self.app.set_update(standing);
-        }
         // The WLAN starts off. Without the bundle of the vendor interface's
         // libraries the supplicant does not start, and the WLAN page says why.
         if let Some(w) = &cfg.wlan {
@@ -1553,7 +1506,6 @@ impl<'a> Pages<'a> {
         self.relabel_told(now);
         self.parts_told(now)?;
         self.backup_told(now);
-        self.merge_told(now)?;
         self.wlan_told()?;
         self.keep_settings(now)?;
         self.skyward_told(now)?;
@@ -1741,9 +1693,6 @@ impl<'a> Pages<'a> {
         if let Some(b) = &self.backuper {
             fds.push(b.fd());
         }
-        if let Some(m) = &self.merger {
-            fds.push(m.fd());
-        }
         if let Some(d) = &self.decryptor {
             fds.push(d.fd());
         }
@@ -1774,7 +1723,6 @@ impl<'a> Pages<'a> {
             || self.worker.is_some()
             || self.relabeler.is_some()
             || self.backuper.is_some()
-            || self.merger.is_some()
             || self.decryptor.is_some()
             || self.part_worker.is_some()
             || self.skyward_checker.is_some()
@@ -2073,39 +2021,6 @@ impl Pages<'_> {
         }
     }
 
-    /// What the merge followed told.
-    fn merge_told(&mut self, now: u64) -> Result<()> {
-        let Some(m) = &self.merger else { return Ok(()) };
-        let slot = self.info.slot.context("only an A/B phone merges an update")?;
-        for ev in m.events() {
-            match ev {
-                merge::Event::Looked(look) => {
-                    eprintln!("merge {look:?}");
-                    self.app.set_update(match look {
-                        Merge::Going(done) => Standing::Merging(done),
-                        Merge::Done | Merge::NeedsReboot => Standing::Merged,
-                        Merge::Failed(code) => Standing::Failed(code),
-                        Merge::Cancelled | Merge::Idle(_) => skyward_vab::standing(slot)?,
-                    });
-                }
-                merge::Event::Failed(why) => {
-                    skyward_sys::kmsg(&format!("the update did not merge: {why}"))?;
-                    self.app.report(&skyward_ui::fmt::merge_failed(self.app.state.lang, &why), now);
-                    self.app.set_update(skyward_vab::standing(slot)?);
-                }
-            }
-        }
-        // Merged or not, the phone's readings say where the update
-        // stands now.
-        if m.ended() {
-            self.merger = None;
-            self.read_at = Instant::now();
-            read_details(self.cfg, &mut self.info, &mut self.unread.details)?;
-            self.app.refresh();
-        }
-        Ok(())
-    }
-
     /// What the WLAN told; its page scans again now and then while it
     /// shows, as the stock settings do.
     fn wlan_told(&mut self) -> Result<()> {
@@ -2127,12 +2042,11 @@ impl Pages<'_> {
 
     /// Settings changed go into their file a moment after the last change,
     /// while nothing else has /metadata: not in fastboot, whose fastbootd
-    /// may, nor while an install, a merge, erasing, a backup or work on
-    /// whole partitions is under way.
+    /// may, nor while an install, erasing, a backup or work on whole
+    /// partitions is under way.
     fn keep_settings(&mut self, now: u64) -> Result<()> {
         let metadata_busy = self.fastboot
             || self.installer.is_some()
-            || self.merger.is_some()
             || self.eraser.is_some()
             || self.backuper.is_some()
             || self.part_worker.is_some();
@@ -2416,8 +2330,6 @@ impl Pages<'_> {
             }
             Effect::Cancel => self.cancel_install(now)?,
             Effect::ReadMounts => self.app.set_mounts(self.mounts()),
-            Effect::ReadSlots => self.app.set_boot_slots(read_slots()),
-            Effect::SetSlot(slot) => self.app.slot_switched(set_slot(slot), now),
             // The decrypt page shows meanwhile that the work is
             // under way, and takes nothing more until it is done.
             Effect::OpenData => {
@@ -2451,25 +2363,6 @@ impl Pages<'_> {
                 return Ok(self.app.backup_deleted(deleted, now));
             }
             Effect::StopBackup => self.backuper.as_ref().context("there is no backup or restore to stop")?.stop(),
-            Effect::ReadUpdate => {
-                // A phone that is not A/B keeps no other slot to update into:
-                // the page reads and says so instead of ending the recovery.
-                if let Some(slot) = self.info.slot {
-                    // A merge followed tells where it stands itself.
-                    if self.merger.is_none() {
-                        self.app.set_update(skyward_vab::standing(slot)?);
-                    }
-                }
-                // An update in the other slot starts with that slot,
-                // which a system's updater may not have set yet.
-                self.app.set_boot_slots(read_slots());
-            }
-            Effect::Merge => {
-                ensure!(self.merger.is_none(), "the update is being merged already");
-                let slot = self.info.slot.context("only an A/B phone merges an update")?;
-                skyward_sys::kmsg("merging the update, as the update page asked")?;
-                self.merger = Some(merge::Merger::start(slot, true)?);
-            }
             Effect::Wlan(on) => wlan_worker(&self.wlan)?.send(if on { wlan::Command::On } else { wlan::Command::Off }),
             Effect::ScanWlan => {
                 self.scanned_at = Instant::now();

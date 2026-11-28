@@ -326,9 +326,10 @@ mod tests {
     }
 
     #[test]
-    fn the_keys_reach_the_last_row_of_a_home_page_grown_by_an_update_notice() {
+    fn the_keys_reach_the_last_row_of_a_home_page_grown_by_a_battery_notice() {
+        use skyward_info::Charge;
         let f = fonts();
-        let i = DeviceInfo { snapshot: SnapshotState::Snapshotted, ..info() };
+        let i = DeviceInfo { battery: Some(battery_at(19, Charge::Discharging)), ..info() };
         let mut app = App::new(Screen::Home, W, SNUG, PPD);
         let (_, y) = spot(&mut app, &f, &i, Action::Open(Screen::Reboot));
         assert!(y > SNUG as f32, "below the screen to start with");
