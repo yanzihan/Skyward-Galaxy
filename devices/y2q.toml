@@ -15,8 +15,12 @@ os_version_prop = "ro.build.display.id"
 lang = "zh-CN"
 
 [display]
-# 面板首选模式是 1080x2400;密度按这个宽度调,让 dp 空间和 p3q 一致(约 460dp)
-density = 375
+# 面板首选模式是 1080x2400（真机尺寸由 KMS 给，这里给电脑渲染用）
+width = 1080
+height = 2400
+# 密度取 OneUI 自己的 ro.sf.lcd_density=450,
+# dp 空间 384dp,和 p3q 的 600dpi/1440 一致,界面大小才对
+density = 450
 diagonal = 6.7
 # 首次启动的亮度滑杆位置:面板刻度 0..50000,OneUI 默认 25500(约 51%)
 brightness = 0.5
