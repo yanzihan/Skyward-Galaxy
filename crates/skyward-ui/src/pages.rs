@@ -1842,6 +1842,9 @@ fn job_words(restore: bool) -> (Text, Text) {
 }
 
 const VERIFIED: Text = ["已校验", "已驗證", "Verified"];
+/// A partition a restore was not allowed to write, which the phone keeps
+/// read-only.
+const READ_ONLY: Text = ["未写入（只读）", "未寫入（唯讀）", "Not written (read-only)"];
 const VERIFYING: Text = ["正在校验", "正在驗證", "Verifying"];
 const WAITING_TURN: Text = ["等待中", "等待中", "Waiting"];
 const DONE: Text = ["完成", "完成", "Done"];
@@ -1853,7 +1856,14 @@ fn part_state(l: Lang, job: &BackupJob, k: usize) -> String {
     let ended = job.outcome.is_some();
     let a = match (&job.outcome, job.at) {
         (Some(BackupEnd::Saved(_)), _) => return l.pick(if job.checks { VERIFIED } else { did }).to_string(),
-        (Some(BackupEnd::Restored { .. }), _) => return l.pick(did).to_string(),
+        (Some(BackupEnd::Restored { readonly, .. }), _) => {
+            let name = &job.plan[k].0;
+            return l.pick(match readonly.iter().any(|r| r == name) {
+                true => READ_ONLY,
+                false => did,
+            })
+            .to_string();
+        }
         (_, None) => return l.pick(if ended { ["未开始", "未開始", "Not started"] } else { WAITING_TURN }).to_string(),
         (_, Some(a)) => a,
     };
@@ -3468,6 +3478,15 @@ mod tests {
 
     fn at(item: usize, done: u64, of: u64, checking: bool) -> BackupAt {
         BackupAt { item, done, of, checking }
+    }
+
+    #[test]
+    fn a_partition_a_restore_was_not_allowed_to_write_says_so() {
+        let mut job = job(true, true);
+        job.outcome = Some(BackupEnd::Restored { unmade: Vec::new(), readonly: vec!["system".into()] });
+        assert_eq!(part_state(Lang::Hans, &job, 0), "已恢复");
+        assert_eq!(part_state(Lang::Hans, &job, 1), "未写入（只读）");
+        assert_eq!(part_state(Lang::En, &job, 1), "Not written (read-only)");
     }
 
     #[test]
