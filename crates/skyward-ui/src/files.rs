@@ -471,6 +471,15 @@ pub fn strip(t: &Theme, f: &Fonts, top: &str, folder: &str) -> Pinned {
     Pinned { canvas: c, top: m.dp(STRIP_TOP_DP), hits }
 }
 
+/// The link to the card in `rows`, reaching `target`, leads them: the file
+/// manager leads its root with the storages, as the stock one does.
+pub fn card_first(rows: &mut Vec<FileRow>, target: &str) {
+    if let Some(k) = rows.iter().position(|row| matches!(&row.kind, FileKind::Link { target: to, folder: true } if to == target)) {
+        let row = rows.remove(k);
+        rows.insert(0, row);
+    }
+}
+
 /// What the page says in place of the list, centred below the path, with
 /// the reason under it when there is one.
 pub fn note(c: &mut Canvas, t: &Theme, f: &Fonts, title: &str, why: Option<&str>) {
@@ -508,6 +517,21 @@ mod tests {
         for line in &lines {
             assert!(c.text_width(&f.heading, line, px) <= w, "{line:?} fits");
         }
+    }
+
+    #[test]
+    fn the_card_leads_the_root_of_the_file_manager() {
+        let row = |name: &str, kind: FileKind| FileRow { name: name.into(), kind, size: 0, modified: 0, mode: 0, uid: 0, gid: 0 };
+        let folder = |name: &str| row(name, FileKind::Folder { items: Some(1) });
+        let link = |name: &str, to: &str| row(name, FileKind::Link { target: to.into(), folder: true });
+        let mut rows = vec![folder("acct"), folder("mnt"), link("SD 卡", "/mnt/external_sd"), folder("vendor")];
+        card_first(&mut rows, "/mnt/external_sd");
+        assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["SD 卡", "acct", "mnt", "vendor"]);
+        card_first(&mut rows, "/mnt/external_sd");
+        assert_eq!(rows.iter().filter(|r| r.name == "SD 卡").count(), 1, "one already first stays one");
+        let mut none = vec![folder("acct"), link("usb", "/mnt/usb")];
+        card_first(&mut none, "/mnt/external_sd");
+        assert_eq!(none[0].name, "acct", "a root without the card is left as it is");
     }
 
     #[test]

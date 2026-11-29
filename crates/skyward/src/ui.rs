@@ -553,6 +553,30 @@ fn unix_ms_now() -> Result<i64> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH).context("the clock is before 1970")?.as_millis() as i64)
 }
 
+/// Where the file manager shows the card in the slot: a link at the top of
+/// its root, named as the pages name it.
+fn card_link(lang: Lang) -> PathBuf {
+    Path::new("/").join(skyward_ui::fmt::card_name(lang))
+}
+
+/// Show the card at the top of the file manager's root, or take the link
+/// away once it is gone.
+fn show_card_link(shown: bool, lang: Lang) -> Result<()> {
+    let link = card_link(lang);
+    match (shown, fs::symlink_metadata(&link)) {
+        (true, Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::os::unix::fs::symlink(SD_CARD, &link).with_context(|| format!("link {} to {SD_CARD}", link.display()))?;
+            skyward_sys::kmsg(&format!("the card is linked at {}", link.display()))?;
+        }
+        (false, Ok(_)) => {
+            fs::remove_file(&link).with_context(|| format!("remove the link {}", link.display()))?;
+            skyward_sys::kmsg(&format!("the card is no longer linked at {}", link.display()))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// A drive plugged in or a card in the slot, and whether it is shown at
 /// where its place puts it or why it could not be.
 struct Plugged {
@@ -958,6 +982,10 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
         rows.push(FileRow { name, kind, size: meta.len(), modified: meta.mtime(), mode: meta.mode(), uid: meta.uid(), gid: meta.gid() });
     }
     rows.sort_by_key(|r| (!matches!(r.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. }), r.name.to_lowercase()));
+    // The card in the slot leads the root, a storage of its own.
+    if path == Path::new("/") {
+        skyward_ui::files::card_first(&mut rows, SD_CARD);
+    }
     Ok(rows)
 }
 
@@ -1513,6 +1541,9 @@ impl<'a> Pages<'a> {
             drive_told = look_for_place(usb::drives(), USB_DRIVE, "USB drive", usb::mount, &mut self.plugged, &mut self.seen)?;
             if self.app.state.sd_slot {
                 card_told = look_for_place(sdcard::cards(), SD_CARD, "SD card", sdcard::mount, &mut self.card, &mut self.card_seen)?;
+                if let Some(told) = &card_told {
+                    show_card_link(matches!(told, Some(Drive::Shown)), self.app.state.lang)?;
+                }
             }
             self.drive_at = Instant::now();
         }
