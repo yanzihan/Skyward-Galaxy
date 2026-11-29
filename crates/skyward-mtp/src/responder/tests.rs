@@ -34,7 +34,7 @@ fn cmd(code: u16, params: &[u32]) -> Command {
 /// A responder offering `top`, with a session open.
 fn open(top: &Path) -> Responder {
     let mut r = Responder::new(device(), TimeZone::UTC, Arc::default());
-    assert!(r.offer(Some(storage(top))).unwrap().is_empty(), "no session to tell");
+    assert!(r.offer(Offered { internal: Some(storage(top)), card: None }).unwrap().is_empty(), "no session to tell");
     assert_eq!(r.answer(&cmd(op::OPEN_SESSION, &[1]), None).code, response::OK);
     r
 }
@@ -48,7 +48,12 @@ fn dataset(reply: Reply) -> Vec<u8> {
 }
 
 fn handles(r: &mut Responder, parent: u32, format: u32) -> Vec<u32> {
-    let bytes = dataset(r.answer(&cmd(op::GET_OBJECT_HANDLES, &[0xFFFF_FFFF, format, parent]), None));
+    handles_in(r, 0xFFFF_FFFF, parent, format)
+}
+
+/// The handles GetObjectHandles gives of the storage `storage`.
+fn handles_in(r: &mut Responder, storage: u32, parent: u32, format: u32) -> Vec<u32> {
+    let bytes = dataset(r.answer(&cmd(op::GET_OBJECT_HANDLES, &[storage, format, parent]), None));
     let mut rd = Reader::new(&bytes);
     let n = rd.u32().unwrap();
     (0..n).map(|_| rd.u32().unwrap()).collect()
@@ -67,9 +72,14 @@ struct Info {
 }
 
 fn info(r: &mut Responder, h: u32) -> Info {
+    info_in(r, STORAGE_ID, h)
+}
+
+/// What GetObjectInfo says of `h`, which is in the storage `storage`.
+fn info_in(r: &mut Responder, storage: u32, h: u32) -> Info {
     let bytes = dataset(r.answer(&cmd(op::GET_OBJECT_INFO, &[h]), None));
     let mut rd = Reader::new(&bytes);
-    assert_eq!(rd.u32(), Some(STORAGE_ID));
+    assert_eq!(rd.u32(), Some(storage));
     let format = rd.u16().unwrap();
     assert_eq!(rd.u16(), Some(0), "not protected");
     let size = rd.u32().unwrap();
@@ -148,7 +158,7 @@ fn the_device_says_what_it_is_and_does_without_a_session() {
 fn a_session_opens_once_and_the_storage_needs_one() {
     let at = scratch("session");
     let mut r = Responder::new(device(), TimeZone::UTC, Arc::default());
-    r.offer(Some(storage(&at))).unwrap();
+    r.offer(Offered { internal: Some(storage(&at)), card: None }).unwrap();
     assert_eq!(r.answer(&cmd(op::GET_STORAGE_IDS, &[]), None).code, response::SESSION_NOT_OPEN);
     assert_eq!(r.answer(&cmd(op::OPEN_SESSION, &[]), None).code, response::INVALID_PARAMETER);
     assert_eq!(r.answer(&cmd(op::OPEN_SESSION, &[7]), None).code, response::OK);
@@ -180,8 +190,8 @@ fn entries_keep_their_handles_from_one_session_and_connection_to_the_next() {
     r.disconnected();
     assert_eq!(r.answer(&cmd(op::OPEN_SESSION, &[2]), None).code, response::OK);
     assert_eq!(info(&mut r, a).name, "a.txt", "the handle the last session had still names the file");
-    r.offer(None).unwrap();
-    r.offer(Some(storage(&at))).unwrap();
+    r.offer(Offered::default()).unwrap();
+    r.offer(Offered { internal: Some(storage(&at)), card: None }).unwrap();
     assert_eq!(r.answer(&cmd(op::GET_OBJECT_INFO, &[a]), None).code, response::INVALID_OBJECT_HANDLE, "a storage offered again starts afresh");
     fs::remove_dir_all(&at).unwrap();
 }
@@ -190,12 +200,61 @@ fn entries_keep_their_handles_from_one_session_and_connection_to_the_next() {
 fn an_open_session_is_told_as_the_storage_goes_and_comes() {
     let at = scratch("offer");
     let mut r = open(&at);
-    assert_eq!(r.offer(None).unwrap(), [Event { code: event::STORE_REMOVED, param: STORAGE_ID }]);
+    assert_eq!(r.offer(Offered::default()).unwrap(), [Event { code: event::STORE_REMOVED, param: STORAGE_ID }]);
     assert_eq!(dataset(r.answer(&cmd(op::GET_STORAGE_IDS, &[]), None)), [0, 0, 0, 0]);
     assert_eq!(r.answer(&cmd(op::GET_OBJECT_HANDLES, &[0xFFFF_FFFF, 0, 0xFFFF_FFFF]), None).code, response::INVALID_STORAGE_ID);
-    assert_eq!(r.offer(Some(storage(&at))).unwrap(), [Event { code: event::STORE_ADDED, param: STORAGE_ID }]);
+    assert_eq!(r.offer(Offered { internal: Some(storage(&at)), card: None }).unwrap(), [Event { code: event::STORE_ADDED, param: STORAGE_ID }]);
     assert!(handles(&mut r, 0xFFFF_FFFF, 0).is_empty());
     fs::remove_dir_all(&at).unwrap();
+}
+
+#[test]
+fn the_card_is_its_own_storage_beside_internal_storage() {
+    let inside = scratch("two-inside");
+    let card = scratch("two-card");
+    fs::write(inside.join("inside.txt"), b"in").unwrap();
+    fs::write(card.join("card.txt"), b"card").unwrap();
+    let mut r = Responder::new(device(), TimeZone::UTC, Arc::default());
+    let both = Offered {
+        internal: Some(storage(&inside)),
+        card: Some(Storage { top: card.clone(), description: "SD 卡".into() }),
+    };
+    assert!(r.offer(both).unwrap().is_empty(), "no session to tell");
+    assert_eq!(r.answer(&cmd(op::OPEN_SESSION, &[1]), None).code, response::OK);
+    let bytes = dataset(r.answer(&cmd(op::GET_STORAGE_IDS, &[]), None));
+    let mut rd = Reader::new(&bytes);
+    let n = rd.u32().unwrap();
+    assert_eq!((0..n).map(|_| rd.u32().unwrap()).collect::<Vec<_>>(), [STORAGE_ID, CARD_STORAGE_ID]);
+    let bytes = dataset(r.answer(&cmd(op::GET_STORAGE_INFO, &[CARD_STORAGE_ID]), None));
+    let mut rd = Reader::new(&bytes);
+    assert_eq!((rd.u16(), rd.u16(), rd.u16()), (Some(storage::FIXED_RAM), Some(storage::HIERARCHICAL), Some(storage::READ_WRITE)));
+    let (total, free) = (rd.u64().unwrap(), rd.u64().unwrap());
+    assert!(total > 0 && free <= total);
+    rd.u32().unwrap();
+    assert_eq!(rd.string().as_deref(), Some("SD 卡"));
+    // Each storage lists its own entries, and their handles never meet.
+    let inside_handles = handles_in(&mut r, STORAGE_ID, 0xFFFF_FFFF, 0);
+    let card_handles = handles_in(&mut r, CARD_STORAGE_ID, 0xFFFF_FFFF, 0);
+    assert_eq!(inside_handles.len(), 1);
+    assert_eq!(card_handles.len(), 1);
+    assert!(inside_handles[0] < 0x8000_0000 && card_handles[0] >= 0x8000_0000);
+    assert_eq!(info_in(&mut r, CARD_STORAGE_ID, card_handles[0]).name, "card.txt");
+    // A file sent goes into the storage the computer names.
+    let info_cmd = cmd(op::SEND_OBJECT_INFO, &[CARD_STORAGE_ID, 0]);
+    assert!(matches!(r.incoming(&info_cmd), Incoming::Dataset));
+    let made = r.answer(&info_cmd, Some(&object_info(format::TEXT, 2, "new.txt", "20261021T121500")));
+    assert_eq!(made.code, response::OK, "{:?}", made.why);
+    assert_eq!(made.params[0], CARD_STORAGE_ID);
+    assert!(card.join("new.txt").exists());
+    // Moving or copying across the two storages is refused.
+    let moved = r.answer(&cmd(op::MOVE_OBJECT, &[inside_handles[0], CARD_STORAGE_ID, 0]), None);
+    assert_eq!(moved.code, response::GENERAL_ERROR);
+    // A storage taken away is told, the other kept.
+    let told = r.offer(Offered { internal: Some(storage(&inside)), card: None }).unwrap();
+    assert_eq!(told, [Event { code: event::STORE_REMOVED, param: CARD_STORAGE_ID }]);
+    assert_eq!(r.answer(&cmd(op::GET_OBJECT_INFO, &[card_handles[0]]), None).code, response::INVALID_OBJECT_HANDLE);
+    fs::remove_dir_all(&inside).unwrap();
+    fs::remove_dir_all(&card).unwrap();
 }
 
 #[test]

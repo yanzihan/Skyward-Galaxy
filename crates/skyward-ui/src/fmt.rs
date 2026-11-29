@@ -1243,6 +1243,11 @@ pub fn storage_name(l: Lang) -> &'static str {
     l.pick(["内部存储设备", "內部儲存裝置", "Internal shared storage"])
 }
 
+/// What a computer calls the SD card in the phone's slot.
+pub fn card_name(l: Lang) -> &'static str {
+    l.pick(["SD 卡", "SD 卡", "SD card"])
+}
+
 /// File transfer kept internal storage from work that needed it back, as
 /// the system says why.
 pub fn transfer_kept(l: Lang, why: &str) -> String {

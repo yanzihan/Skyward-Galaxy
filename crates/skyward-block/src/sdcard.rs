@@ -21,11 +21,11 @@ pub fn cards() -> Result<Vec<Disk>> {
     disk::disks_in(Path::new(disk::SYS_BLOCK), "mmc")
 }
 
-/// Show `card` read only at `at`: the first of its partitions, or its
-/// disk, that holds a filesystem the kernel reads. Gives the partition and
-/// the filesystem shown.
+/// Show `card` at `at`, writable as the system shows one: the first of its
+/// partitions, or its disk, that holds a filesystem the kernel reads. Gives
+/// the partition and the filesystem shown.
 pub fn mount(card: &Disk, at: &Path) -> Result<(String, &'static str)> {
-    disk::mount(card, at, &FILESYSTEMS)
+    disk::mount(card, at, &FILESYSTEMS, true)
 }
 
 #[cfg(test)]

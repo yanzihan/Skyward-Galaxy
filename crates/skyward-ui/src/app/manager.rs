@@ -28,19 +28,6 @@ pub enum Place {
     SdCard,
 }
 
-impl Place {
-    /// Where a place outside the phone's own storage is shown, which the
-    /// runtime mounts; none for internal storage, which opens with the data
-    /// partition.
-    pub fn removable(self) -> Option<&'static str> {
-        match self {
-            Place::Storage => None,
-            Place::UsbDrive => Some(USB_DRIVE),
-            Place::SdCard => Some(SD_CARD),
-        }
-    }
-}
-
 /// A drive plugged in or a card in the slot, as the runtime found it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Drive {

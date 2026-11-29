@@ -51,6 +51,9 @@ struct Folder {
 
 pub struct Store {
     top: PathBuf,
+    /// Whether the folders it reads are followed; one that is not has them
+    /// read again each time they are asked for.
+    follow: bool,
     entries: HashMap<u32, Entry>,
     /// The top folder's own entries.
     root: Folder,
@@ -62,7 +65,14 @@ pub struct Store {
 
 impl Store {
     pub fn new(top: PathBuf) -> io::Result<Store> {
-        Ok(Store { top, entries: HashMap::new(), root: Folder::default(), next: 1, watch: Watch::new()?, found: Vec::new() })
+        Store::with(top, 0, true)
+    }
+
+    /// A store whose entries get handles above `base`, following the
+    /// folders it reads only when `follow`.
+    pub fn with(top: PathBuf, base: u32, follow: bool) -> io::Result<Store> {
+        let next = base.checked_add(1).expect("a storage names fewer than four billion entries");
+        Ok(Store { top, follow, entries: HashMap::new(), root: Folder::default(), next, watch: Watch::new()?, found: Vec::new() })
     }
 
     pub fn top(&self) -> &Path {
@@ -160,7 +170,7 @@ impl Store {
     /// whoever asked for the folder learns of it with its handle.
     fn read(&mut self, folder: u32, tell_added: bool) -> Result<(), Error> {
         let path = self.path(folder).ok_or(Error::Unknown)?;
-        if self.folder(folder)?.watch.is_none() {
+        if self.follow && self.folder(folder)?.watch.is_none() {
             let watch = self.watch.add(&path, folder);
             self.folder_mut(folder)?.watch = watch;
         }

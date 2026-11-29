@@ -13,6 +13,6 @@ mod service;
 #[cfg(target_os = "android")]
 mod usb;
 
-pub use responder::{Device, Storage};
+pub use responder::{Device, Offered, Storage};
 #[cfg(target_os = "android")]
 pub use service::Service;

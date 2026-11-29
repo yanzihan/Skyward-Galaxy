@@ -110,16 +110,16 @@ fn present<T>(r: std::io::Result<T>) -> std::io::Result<Option<T>> {
     }
 }
 
-/// Show `disk` read only at `at`: the first of its partitions, or its disk,
-/// that holds one of `filesystems`, each with what it is mounted with.
-/// Gives the partition and the filesystem shown.
-pub fn mount(disk: &Disk, at: &Path, filesystems: &[(&'static str, &'static str)]) -> Result<(String, &'static str)> {
+/// Show `disk` at `at`, read only or writable: the first of its partitions,
+/// or its disk, that holds one of `filesystems`, each with what it is
+/// mounted with. Gives the partition and the filesystem shown.
+pub fn mount(disk: &Disk, at: &Path, filesystems: &[(&'static str, &'static str)], writable: bool) -> Result<(String, &'static str)> {
     fs::create_dir_all(at).with_context(|| format!("create {}", at.display()))?;
     let mut tried = Vec::new();
     for name in disk.candidates() {
         let device = Path::new(DEV_BLOCK).join(name);
         for &(filesystem, own) in filesystems {
-            let options: Vec<String> = ["ro", "nosuid", "nodev", "noexec", own].map(str::to_string).into();
+            let options: Vec<String> = [if writable { "rw" } else { "ro" }, "nosuid", "nodev", "noexec", own].map(str::to_string).into();
             match mount::mount(&device, at, filesystem, &options) {
                 Ok(()) => return Ok((name.to_string(), filesystem)),
                 Err(e) => tried.push(format!("{name} as {filesystem}: {}", e.root_cause())),

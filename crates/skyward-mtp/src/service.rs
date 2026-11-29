@@ -4,7 +4,7 @@
 
 use crate::codes::{op, response};
 use crate::dataset::Command;
-use crate::responder::{Device, Incoming, Outgoing, Received, Reply, Responder, Storage, DATASET_MAX};
+use crate::responder::{Device, Incoming, Offered, Outgoing, Received, Reply, Responder, DATASET_MAX};
 use crate::usb::{Halt, Next, Port};
 use anyhow::{anyhow, ensure, Context, Result};
 use jiff::tz::TimeZone;
@@ -32,7 +32,7 @@ const PORT_SWITCH: Duration = Duration::from_secs(5);
 enum Message {
     /// Offer this storage, or none; the sender hears once nothing is under
     /// way in the storage offered before.
-    Offer(Option<Storage>, Sender<()>),
+    Offer(Offered, Sender<()>),
     Zone(TimeZone),
     Stop,
 }
@@ -114,10 +114,10 @@ impl Service {
     /// Offer `storage`, or none. Once this returns, nothing the computer
     /// had under way in the storage offered before goes on: a transfer is
     /// broken off and long work on files stops.
-    pub fn offer(&self, storage: Option<Storage>) -> Result<()> {
+    pub fn offer(&self, offered: Offered) -> Result<()> {
         let (done, given) = mpsc::channel();
         self.stop.store(true, Ordering::Relaxed);
-        self.send(Message::Offer(storage, done))?;
+        self.send(Message::Offer(offered, done))?;
         given.recv_timeout(GIVE_BACK).map_err(|_| anyhow!("the MTP thread has not let go of the storage"))
     }
 
@@ -184,8 +184,8 @@ fn serve(port: &mut Port, mut r: Responder, mut mail: Mailbox) -> Result<()> {
 fn attend(port: &mut Port, r: &mut Responder, mail: &mut Mailbox, transaction: u32) -> Result<bool> {
     while let Some(message) = mail.pending.pop_front() {
         match message {
-            Message::Offer(storage, done) => {
-                let told = r.offer(storage).context("offer the storage")?;
+            Message::Offer(offered, done) => {
+                let told = r.offer(offered).context("offer the storage")?;
                 mail.stop.store(false, Ordering::Relaxed);
                 for e in told {
                     port.event(e.code, transaction, e.param)?;

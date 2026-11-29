@@ -174,12 +174,12 @@ fn power(target: Target) -> Result<()> {
     })
 }
 
-/// File transfer: the service offering internal storage to a computer over
-/// USB, whether it offers the storage now, and the zone, by its place in
-/// the settings, it tells the times of files in.
+/// File transfer: the service offering internal storage, and the card in
+/// the slot, to a computer over USB, what it offers now, and the zone, by
+/// its place in the settings, it tells the times of files in.
 struct Transfer {
     service: skyward_mtp::Service,
-    offered: bool,
+    offered: skyward_mtp::Offered,
     zone: usize,
 }
 
@@ -196,18 +196,26 @@ impl Transfer {
         };
         let service = skyward_mtp::Service::start(device, skyward_ui::fmt::rules(zone).clone())?;
         skyward_sys::usb::set_mtp(true);
-        Ok(Transfer { service, offered: false, zone })
+        Ok(Transfer { service, offered: skyward_mtp::Offered::default(), zone })
     }
 
-    /// Offer internal storage, named for the computer in `lang`, or take it
-    /// back. Once this returns, nothing the computer had under way in it
-    /// goes on.
-    fn offer(&mut self, offer: bool, lang: Lang) -> Result<()> {
-        if offer != self.offered {
-            let description = skyward_ui::fmt::storage_name(lang).into();
-            let storage = offer.then(|| skyward_mtp::Storage { top: PathBuf::from(skyward_crypto::data::SDCARD), description });
-            self.service.offer(storage)?;
-            self.offered = offer;
+    /// Offer internal storage and the card, named for the computer in
+    /// `lang`, or take them back. Once this returns, nothing the computer
+    /// had under way in one no longer offered goes on.
+    fn offer(&mut self, internal: bool, card: bool, lang: Lang) -> Result<()> {
+        let offered = skyward_mtp::Offered {
+            internal: internal.then(|| skyward_mtp::Storage {
+                top: PathBuf::from(skyward_crypto::data::SDCARD),
+                description: skyward_ui::fmt::storage_name(lang).into(),
+            }),
+            card: card.then(|| skyward_mtp::Storage {
+                top: PathBuf::from(SD_CARD),
+                description: skyward_ui::fmt::card_name(lang).into(),
+            }),
+        };
+        if offered != self.offered {
+            self.service.offer(offered.clone())?;
+            self.offered = offered;
         }
         Ok(())
     }
@@ -226,7 +234,8 @@ impl Transfer {
 /// work can start, which the page is told otherwise.
 fn withhold(transfer: &mut Option<Transfer>, app: &mut App, now: u64) -> Result<bool> {
     let Some(t) = transfer else { return Ok(true) };
-    match t.offer(false, app.state.lang) {
+    let card = app.state.place_open(Place::SdCard);
+    match t.offer(false, card, app.state.lang) {
         Ok(()) => Ok(true),
         Err(e) => {
             skyward_sys::kmsg(&format!("file transfer kept internal storage: {e:#}"))?;
@@ -499,10 +508,10 @@ fn find_backups(app: &mut App, storage: bool, usb: bool, sd: bool, now: u64) {
     app.set_backups(found);
 }
 
-/// Delete the backup in `folder` of `place`; a USB drive or SD card, shown
-/// read-only, is made writable for it and read-only again after.
+/// Delete the backup in `folder` of `place`; a USB drive, shown read-only,
+/// is made writable for it and read-only again after.
 fn delete_backup(place: Place, folder: &Path) -> Result<()> {
-    let Some(at) = place.removable() else {
+    let Some(at) = (place == Place::UsbDrive).then_some(USB_DRIVE) else {
         return fs::remove_dir_all(folder).with_context(|| format!("delete {}", folder.display()));
     };
     let at = Path::new(at);
@@ -2225,7 +2234,8 @@ impl Pages<'_> {
             Some(t) if !t.service.running() => Err(anyhow!("the file transfer service ended")),
             Some(t) => {
                 let offer = self.app.state.data.storage_open() && self.eraser.is_none() && self.installer.is_none();
-                t.offer(offer, self.app.state.lang).and_then(|()| {
+                let card = self.app.state.place_open(Place::SdCard);
+                t.offer(offer, card, self.app.state.lang).and_then(|()| {
                     if t.zone != self.app.state.time_zone {
                         t.service.set_zone(skyward_ui::fmt::rules(self.app.state.time_zone).clone())?;
                         t.zone = self.app.state.time_zone;
@@ -2697,7 +2707,7 @@ impl Pages<'_> {
             ownership,
             compress,
             verify,
-            remount: place.removable().map(PathBuf::from),
+            remount: (place == Place::UsbDrive).then(|| PathBuf::from(USB_DRIVE)),
             made,
             device: self.cfg.device.codename.clone(),
             system: self.info.os_version.clone(),

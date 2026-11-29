@@ -23,7 +23,7 @@ pub fn drives() -> Result<Vec<Disk>> {
 /// disk, that holds a filesystem the kernel reads. Gives the partition and
 /// the filesystem shown.
 pub fn mount(drive: &Disk, at: &Path) -> Result<(String, &'static str)> {
-    disk::mount(drive, at, &FILESYSTEMS)
+    disk::mount(drive, at, &FILESYSTEMS, false)
 }
 
 #[cfg(test)]
