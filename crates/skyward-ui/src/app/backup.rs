@@ -324,9 +324,21 @@ mod tests {
     }
 
     #[test]
+    fn the_card_is_a_place_only_on_a_phone_with_a_slot() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Backup, &f, &i);
+        let card = Action::BackupTo(Place::SdCard);
+        assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == card), "no slot, nowhere on a card to save");
+        app.state.sd_slot = true;
+        app.refresh();
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == card), "a slot, and the card is offered");
+    }
+
+    #[test]
     fn a_backup_on_a_card_taken_out_leaves_its_page() {
         let (f, i) = (fonts(), info());
         let mut app = App::new(Screen::Home, W, H, PPD);
+        app.state.sd_slot = true;
         app.set_drive(Place::SdCard, Some(Drive::Shown));
         assert_eq!(tap(&mut app, &f, &i, Action::Open(Screen::Restore)), vec![Effect::FindBackups { storage: false, usb: false, sd: true }]);
         app.set_backups(vec![found(Place::SdCard, 1_792_348_260, [true; 4])]);
@@ -339,6 +351,7 @@ mod tests {
     fn a_backup_is_sent_to_the_card_when_one_is_in_the_slot() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Backup, &f, &i);
+        app.state.sd_slot = true;
         tap(&mut app, &f, &i, Action::BackupTo(Place::SdCard));
         assert!(swipe(&mut app, &f, &i, Confirm::Backup).is_empty(), "no card is in the slot");
         app.set_drive(Place::SdCard, Some(Drive::Shown));

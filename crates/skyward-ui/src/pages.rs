@@ -827,26 +827,30 @@ pub fn install(cx: &Ctx) -> Frame {
         (DECRYPT_NEEDED, Action::Open(Screen::Decrypt))
     };
     // The drive's page waits for one to be plugged in, and says why one
-    // that is cannot be read; the card's waits for one in the slot.
+    // that is cannot be read; the card's waits for one in the slot, on a
+    // phone that has one.
     let usb = match &cx.state.usb_drive {
         Some(Drive::Shown) => ["选择 U 盘中的更新包或镜像", "選擇 USB 隨身碟中的更新檔或映像檔", "Choose a package or image on the USB drive"],
         Some(Drive::Unreadable(_)) => USB_DRIVE_UNREADABLE,
         None => USB_DRIVE_WANTED,
     };
-    let card = match &cx.state.sd_card {
-        Some(Drive::Shown) => ["选择 SD 卡中的更新包或镜像", "選擇 SD 卡中的更新檔或映像檔", "Choose a package or image on the SD card"],
-        Some(Drive::Unreadable(_)) => SD_CARD_UNREADABLE,
-        None => SD_CARD_WANTED,
-    };
     rows.push(Row::new(install_title(l, Source::File(Place::Storage))).icon(BLUE, Icon::Phone).subtitle(l.pick(storage)));
     rows.push(Row::new(install_title(l, Source::File(Place::UsbDrive))).icon(PURPLE, Icon::UsbDrive).subtitle(l.pick(usb)));
-    rows.push(Row::new(install_title(l, Source::File(Place::SdCard))).icon(ORANGE, Icon::Mount).subtitle(l.pick(card)));
+    let mut ways = vec![from_storage, Action::Open(Screen::Choose(Place::UsbDrive))];
+    if cx.state.sd_slot {
+        let card = match &cx.state.sd_card {
+            Some(Drive::Shown) => ["选择 SD 卡中的更新包或镜像", "選擇 SD 卡中的更新檔或映像檔", "Choose a package or image on the SD card"],
+            Some(Drive::Unreadable(_)) => SD_CARD_UNREADABLE,
+            None => SD_CARD_WANTED,
+        };
+        rows.push(Row::new(install_title(l, Source::File(Place::SdCard))).icon(ORANGE, Icon::Mount).subtitle(l.pick(card)));
+        ways.push(Action::Open(Screen::Choose(Place::SdCard)));
+    }
     let sideload = l.pick(["在电脑上运行 adb sideload", "在電腦上執行 adb sideload", "Run adb sideload on the computer"]);
     rows.push(Row::new(install_title(l, Source::Computer)).icon(GREEN, Icon::Usb).subtitle(sideload));
+    ways.push(Action::Sideload);
     let methods = widgets::list(&mut c, t, f, y, &rows);
-    let from_usb = Action::Open(Screen::Choose(Place::UsbDrive));
-    let from_card = Action::Open(Screen::Choose(Place::SdCard));
-    let mut out = hits(&methods.rows[methods.rows.len() - 4..], &[from_storage, from_usb, from_card, Action::Sideload]);
+    let mut out = hits(&methods.rows[methods.rows.len() - ways.len()..], &ways);
     // A full OTA package installs from here too.
     let what = l.pick([
         "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。选择文件时仅列出文件夹以及 .zip、.img 文件。",
@@ -1690,17 +1694,22 @@ pub fn backup(cx: &Ctx) -> Frame {
         Some(Drive::Unreadable(_)) => USB_DRIVE_UNREADABLE,
         None => USB_DRIVE_WANTED,
     });
-    let card = l.pick(match &s.sd_card {
-        Some(Drive::Shown) => ["已插入", "已插入", "Inserted"],
-        Some(Drive::Unreadable(_)) => SD_CARD_UNREADABLE,
-        None => SD_CARD_WANTED,
-    });
-    let places = widgets::list(&mut c, t, f, y, &[
+    let mut place_rows = vec![
         Row::new(place_name(l, Place::Storage)).subtitle(&storage).trail(Trail::Check(s.backup_to == Place::Storage)),
         Row::new(place_name(l, Place::UsbDrive)).subtitle(usb).trail(Trail::Check(s.backup_to == Place::UsbDrive)),
-        Row::new(place_name(l, Place::SdCard)).subtitle(card).trail(Trail::Check(s.backup_to == Place::SdCard)),
-    ]);
-    out.extend(hits(&places.rows, &[Action::BackupTo(Place::Storage), Action::BackupTo(Place::UsbDrive), Action::BackupTo(Place::SdCard)]));
+    ];
+    let mut place_actions = vec![Action::BackupTo(Place::Storage), Action::BackupTo(Place::UsbDrive)];
+    if s.sd_slot {
+        let card = l.pick(match &s.sd_card {
+            Some(Drive::Shown) => ["已插入", "已插入", "Inserted"],
+            Some(Drive::Unreadable(_)) => SD_CARD_UNREADABLE,
+            None => SD_CARD_WANTED,
+        });
+        place_rows.push(Row::new(place_name(l, Place::SdCard)).subtitle(card).trail(Trail::Check(s.backup_to == Place::SdCard)));
+        place_actions.push(Action::BackupTo(Place::SdCard));
+    }
+    let places = widgets::list(&mut c, t, f, y, &place_rows);
+    out.extend(hits(&places.rows, &place_actions));
     let y = widgets::section(&mut c, t, f, places.bottom, l.pick(["选项", "選項", "Options"]));
     let options = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(["压缩", "壓縮", "Compress"])).subtitle(l.pick(["备份更小，耗时更长", "備份更小，耗時更長", "Smaller, and slower to make"])).trail(Trail::Switch(s.compress)),
@@ -1743,11 +1752,19 @@ pub fn restore(cx: &Ctx) -> Frame {
         out.extend(list.rows.iter().enumerate().map(|(k, &rect)| Hit { rect, action: Action::OpenBackup(k) }));
         list.bottom
     };
-    let note = l.pick([
-        "将在内部存储、U 盘和 SD 卡中的 Skyward/backups 文件夹查找备份，查找内部存储需先完成「解密」。",
-        "將在內部儲存空間、USB 隨身碟和 SD 卡中的 Skyward/backups 資料夾尋找備份，尋找內部儲存空間需先完成「解密」。",
-        "Backups are looked for in the Skyward/backups folders of internal storage, the USB drive and the SD card. Internal storage needs the data partition decrypted first.",
-    ]);
+    let note = l.pick(if s.sd_slot {
+        [
+            "将在内部存储、U 盘和 SD 卡中的 Skyward/backups 文件夹查找备份，查找内部存储需先完成「解密」。",
+            "將在內部儲存空間、USB 隨身碟和 SD 卡中的 Skyward/backups 資料夾尋找備份，尋找內部儲存空間需先完成「解密」。",
+            "Backups are looked for in the Skyward/backups folders of internal storage, the USB drive and the SD card. Internal storage needs the data partition decrypted first.",
+        ]
+    } else {
+        [
+            "将在内部存储和 U 盘中的 Skyward/backups 文件夹查找备份，查找内部存储需先完成「解密」。",
+            "將在內部儲存空間和 USB 隨身碟中的 Skyward/backups 資料夾尋找備份，尋找內部儲存空間需先完成「解密」。",
+            "Backups are looked for in the Skyward/backups folders of internal storage and the USB drive. Internal storage needs the data partition decrypted first.",
+        ]
+    });
     let bottom = widgets::footnote(&mut c, t, f, bottom, note);
     Frame::new(t, fit(c, t, bottom), out, l.pick(["恢复", "還原", "Restore"]), top)
 }

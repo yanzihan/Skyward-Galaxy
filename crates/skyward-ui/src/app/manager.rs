@@ -491,9 +491,22 @@ mod tests {
     }
 
     #[test]
+    fn the_card_way_is_offered_only_on_a_phone_with_a_slot() {
+        let (f, i) = (fonts(), info());
+        let mut app = opened(Screen::Install, &f, &i);
+        let card = Action::Open(Screen::Choose(Place::SdCard));
+        assert!(!app.frame(&f, &i).hits.iter().any(|h| h.action == card), "a phone without a slot offers no card");
+        app.state.sd_slot = true;
+        app.refresh();
+        assert!(app.frame(&f, &i).hits.iter().any(|h| h.action == card), "a phone with one offers it");
+    }
+
+    #[test]
     fn a_card_in_the_slot_shows_its_files_as_a_drive_does() {
         let (f, i) = (fonts(), info());
         let mut app = opened(Screen::Install, &f, &i);
+        app.state.sd_slot = true;
+        app.refresh();
         let page = Screen::Choose(Place::SdCard);
         assert!(tap(&mut app, &f, &i, Action::Open(page)).is_empty(), "with no card, nothing to read");
         assert_eq!(app.screen(), page);

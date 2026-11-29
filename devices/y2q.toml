@@ -4,6 +4,8 @@ brand = "Samsung"
 model = "Galaxy S20+ 5G"
 # 三星不用 A/B 无缝更新:boot/recovery 等分区不带 _a/_b 后缀
 ab = false
+# 有 SD 卡槽(SIM 托盘的第二个卡位),安装与备份页把 SD 卡列成一个位置
+sdcard = true
 # Fox 基底镜像只有 64MB,不是整个 recovery 分区;出包时按真实分区大小
 # (BOARD_RECOVERYIMAGE_PARTITION_SIZE)补齐并签名。
 recovery_size = 82694144

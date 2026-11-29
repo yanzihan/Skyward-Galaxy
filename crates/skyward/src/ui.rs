@@ -1301,6 +1301,7 @@ impl<'a> Pages<'a> {
             }
         };
         app.state.phone_logs = cfg.wipe.logs.len();
+        app.state.sd_slot = cfg.device.sdcard;
         // Skyward lives in the recovery partition where the phone has one,
         // and the install page then offers to keep it there; Skyward's own
         // update writes that same partition.
@@ -1501,7 +1502,9 @@ impl<'a> Pages<'a> {
         let mut card_told = None;
         if self.drive_at.elapsed().as_secs() >= 1 {
             drive_told = look_for_place(usb::drives(), USB_DRIVE, "USB drive", usb::mount, &mut self.plugged, &mut self.seen)?;
-            card_told = look_for_place(sdcard::cards(), SD_CARD, "SD card", sdcard::mount, &mut self.card, &mut self.card_seen)?;
+            if self.app.state.sd_slot {
+                card_told = look_for_place(sdcard::cards(), SD_CARD, "SD card", sdcard::mount, &mut self.card, &mut self.card_seen)?;
+            }
             self.drive_at = Instant::now();
         }
         self.installer_told(now)?;

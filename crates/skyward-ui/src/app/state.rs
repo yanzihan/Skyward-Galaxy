@@ -40,6 +40,9 @@ pub struct State {
     pub wipe: [bool; WIPES.len()],
     /// The phone has a cache partition, which the wipe page then offers.
     pub cache_partition: bool,
+    /// The phone has an SD card slot, which the install and backup pages
+    /// then offer as a place.
+    pub sd_slot: bool,
     /// How many folders of its own the phone keeps logs in on the data
     /// partition, which erasing the logs takes in.
     pub phone_logs: usize,
@@ -183,6 +186,7 @@ impl Default for State {
             reboot: 0,
             wipe: [false; WIPES.len()],
             cache_partition: false,
+            sd_slot: false,
             phone_logs: 0,
             pattern: Vec::new(),
             confirm: 0.0,

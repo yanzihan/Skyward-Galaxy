@@ -456,6 +456,7 @@ fn main() -> Result<()> {
             app.set_drive(Place::UsbDrive, Some(Drive::Shown));
         }),
         ("11-install-light-card", Screen::Install, false, &|app| {
+            app.state.sd_slot = true;
             app.set_drive(Place::SdCard, Some(Drive::Shown));
         }),
         ("19-choose-usb-light-absent", usb_page, false, &|_| {}),
@@ -470,6 +471,7 @@ fn main() -> Result<()> {
             app.set_place(Place::UsbDrive, String::new(), Ok(rows), LISTED);
         }),
         ("19-choose-card-light", Screen::Choose(Place::SdCard), false, &|app| {
+            app.state.sd_slot = true;
             app.set_drive(Place::SdCard, Some(Drive::Shown));
             let made = 1_790_380_800;
             let rows = vec![folder("ROMs", 4, made), file("boot.img", 100_663_296, made), file("y2q-ota-G9860ZHSGHZB1.zip", 7_201_442_820, made)];
@@ -557,6 +559,7 @@ fn main() -> Result<()> {
             app.state.backup_to = Place::UsbDrive;
         }),
         ("45-backup-dark-card", Screen::Backup, true, &|app| {
+            app.state.sd_slot = true;
             app.set_drive(Place::SdCard, Some(Drive::Shown));
             app.state.backup_to = Place::SdCard;
         }),
