@@ -1071,6 +1071,9 @@ fn prepare(cfg: &DeviceConfig) -> Result<Vec<skyward_config::Service>> {
             for m in &mounts.partitions {
                 skyward_sys::kmsg(&format!("mounted {} on {} ({})", m.partition, m.mount_point.display(), m.filesystem))?;
             }
+            if let Some(why) = &mounts.metadata {
+                skyward_sys::kmsg(&format!("/metadata is not mounted: {why}"))?;
+            }
             // The newer key service of an Android 12 or later vendor build
             // registers with the recovery's own service directory, which a
             // third-party recovery's init does not start.
