@@ -1339,6 +1339,11 @@ impl<'a> Pages<'a> {
         };
         app.state.phone_logs = cfg.wipe.logs.len();
         app.state.sd_slot = cfg.device.sdcard;
+        // A settings file from a phone with a card slot names a place this
+        // phone does not have; backups go to internal storage instead.
+        if !app.state.sd_slot && app.state.backup_to == Place::SdCard {
+            app.state.backup_to = Place::Storage;
+        }
         // Skyward lives in the recovery partition where the phone has one,
         // and the install page then offers to keep it there; Skyward's own
         // update writes that same partition.
