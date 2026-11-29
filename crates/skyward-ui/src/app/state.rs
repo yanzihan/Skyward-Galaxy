@@ -105,8 +105,13 @@ pub struct State {
     /// The USB drive plugged in, as the runtime last found it, and the
     /// folder of it a file to install is chosen in, its path from the top
     /// of the drive.
-    pub usb_drive: Option<UsbDrive>,
+    pub usb_drive: Option<Drive>,
     pub drive: Folder,
+    /// The SD card in the slot, as the runtime last found it, and the
+    /// folder of it a file to install is chosen in, its path from the top
+    /// of the card.
+    pub sd_card: Option<Drive>,
+    pub card: Folder,
     /// The entry the file page describes.
     pub file: Option<FileRow>,
     pub fastboot: Fastboot,
@@ -209,6 +214,8 @@ impl Default for State {
             storage: Folder::new(""),
             usb_drive: None,
             drive: Folder::new(""),
+            sd_card: None,
+            card: Folder::new(""),
             file: None,
             fastboot: Fastboot { running: false, link: UsbLink::Unplugged },
             erase: Erase::default(),
@@ -254,6 +261,7 @@ impl State {
             Screen::Files => &self.files,
             Screen::Choose(Place::Storage) => &self.storage,
             Screen::Choose(Place::UsbDrive) => &self.drive,
+            Screen::Choose(Place::SdCard) => &self.card,
             other => unreachable!("{other:?} lists no folder"),
         }
     }
@@ -263,16 +271,42 @@ impl State {
             Screen::Files => &mut self.files,
             Screen::Choose(Place::Storage) => &mut self.storage,
             Screen::Choose(Place::UsbDrive) => &mut self.drive,
+            Screen::Choose(Place::SdCard) => &mut self.card,
             other => unreachable!("{other:?} lists no folder"),
         }
     }
 
+    /// The drive or card of `place` the runtime last found, if any.
+    pub fn place_drive(&self, place: Place) -> Option<&Drive> {
+        match place {
+            Place::Storage => None,
+            Place::UsbDrive => self.usb_drive.as_ref(),
+            Place::SdCard => self.sd_card.as_ref(),
+        }
+    }
+
+    /// The drive or card of `place` the runtime found becomes `found`, and
+    /// its folders start over from the top.
+    pub(super) fn set_place_drive(&mut self, place: Place, found: Option<Drive>) {
+        match place {
+            Place::Storage => {}
+            Place::UsbDrive => {
+                self.usb_drive = found;
+                self.drive = Folder::new("");
+            }
+            Place::SdCard => {
+                self.sd_card = found;
+                self.card = Folder::new("");
+            }
+        }
+    }
+
     /// Whether the files of `place` can be read: internal storage once it
-    /// is open, a USB drive once the runtime shows it.
+    /// is open, a USB drive or SD card once the runtime shows it.
     pub fn place_open(&self, place: Place) -> bool {
         match place {
             Place::Storage => self.data.storage_open(),
-            Place::UsbDrive => self.usb_drive == Some(UsbDrive::Shown),
+            Place::UsbDrive | Place::SdCard => matches!(self.place_drive(place), Some(Drive::Shown)),
         }
     }
 

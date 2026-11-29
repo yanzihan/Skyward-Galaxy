@@ -686,11 +686,13 @@ impl App {
                 } else if s.place_open(s.backup_to) {
                     None
                 } else {
-                    Some(match (s.backup_to, &s.usb_drive) {
+                    Some(match (s.backup_to, s.place_drive(s.backup_to)) {
                         (Place::Storage, _) if s.data == Data::Erased => DATA_ERASED,
                         (Place::Storage, _) => DECRYPT_FIRST,
-                        (Place::UsbDrive, Some(UsbDrive::Unreadable(_))) => USB_DRIVE_UNREADABLE,
+                        (Place::UsbDrive, Some(Drive::Unreadable(_))) => USB_DRIVE_UNREADABLE,
                         (Place::UsbDrive, _) => USB_DRIVE_WANTED,
+                        (Place::SdCard, Some(Drive::Unreadable(_))) => SD_CARD_UNREADABLE,
+                        (Place::SdCard, _) => SD_CARD_WANTED,
                     })
                 };
                 let backup = Effect::Backup { parts: s.backup, place: s.backup_to, compress: s.compress, verify: s.verify };

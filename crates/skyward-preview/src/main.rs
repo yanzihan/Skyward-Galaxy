@@ -11,7 +11,7 @@ use skyward_net::wlan::{Bands, Joined, Link, Network, Power, Stage as Joining, T
 use skyward_ui::app::{
     Action, Adding, App, Asked, BackupAt, BackupEnd, BackupEntry, BackupJob, BackupRefusal, Choice, Clip, Damage, Data, EraseStop, Field,
     FileKind, FileOp, FileRow, FileTask, FsAction, FsRow, Held, Install, ItemEnd, JobEnd, Key, Keys, MountFailure, MountRow, Part, PartKind,
-    PartStop, Place, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, TermEnd, Touch, UsbDrive,
+    PartStop, Place, Screen, SkywardEnd, SkywardJob, SkywardStage, Source, TermEnd, Touch, Drive,
     UsbLink, SCREEN_OFF,
 };
 use skyward_ui::widgets::{self, Bar, Bolt, Cap, Layer};
@@ -448,23 +448,32 @@ fn main() -> Result<()> {
     let adding = |app: &mut App, name: &str, security: Security, field: Field, choosing: bool| {
         app.state.adding = Some(Adding { name: name.into(), security, field, choosing });
     };
-    let pages: [PageShot; 151] = [
+    let pages: [PageShot; 154] = [
         ("11-install-light-locked", Screen::Install, false, &|app| {
             app.state.data = Data::Locked { user: 0, keys: Keys::Digits, checking: false };
         }),
         ("11-install-dark-usb", Screen::Install, true, &|app| {
-            app.set_usb_drive(Some(UsbDrive::Shown));
+            app.set_drive(Place::UsbDrive, Some(Drive::Shown));
+        }),
+        ("11-install-light-card", Screen::Install, false, &|app| {
+            app.set_drive(Place::SdCard, Some(Drive::Shown));
         }),
         ("19-choose-usb-light-absent", usb_page, false, &|_| {}),
         ("19-choose-usb-dark-unreadable", usb_page, true, &|app| {
             let why = "sdg holds no filesystem the kernel reads: sdg1 as vfat: Invalid argument (os error 22); sdg1 as exfat: Invalid argument (os error 22); sdg1 as ntfs3: No such device (os error 19); sdg1 as ext4: Invalid argument (os error 22); sdg1 as f2fs: Invalid argument (os error 22)";
-            app.set_usb_drive(Some(UsbDrive::Unreadable(why.into())));
+            app.set_drive(Place::UsbDrive, Some(Drive::Unreadable(why.into())));
         }),
         ("19-choose-usb-light", usb_page, false, &|app| {
-            app.set_usb_drive(Some(UsbDrive::Shown));
+            app.set_drive(Place::UsbDrive, Some(Drive::Shown));
             let made = 1_790_380_800;
             let rows = vec![folder("ROMs", 4, made), file("boot.img", 100_663_296, made), file("p3q-ota-G9980ZHSGHZB1.zip", 7_103_043_868, made)];
             app.set_place(Place::UsbDrive, String::new(), Ok(rows), LISTED);
+        }),
+        ("19-choose-card-light", Screen::Choose(Place::SdCard), false, &|app| {
+            app.set_drive(Place::SdCard, Some(Drive::Shown));
+            let made = 1_790_380_800;
+            let rows = vec![folder("ROMs", 4, made), file("boot.img", 100_663_296, made), file("y2q-ota-G9860ZHSGHZB1.zip", 7_201_442_820, made)];
+            app.set_place(Place::SdCard, String::new(), Ok(rows), LISTED);
         }),
         ("20-install-usb-checking", Screen::Installing, false, &|app| {
             app.state.source = Source::File(Place::UsbDrive);
@@ -544,8 +553,12 @@ fn main() -> Result<()> {
         ("43-search-dark-pinyin", Screen::Search, true, &|app| app.state.search = "zd".into()),
         ("44-backup-light", Screen::Backup, false, &|_| {}),
         ("45-backup-dark", Screen::Backup, true, &|app| {
-            app.set_usb_drive(Some(UsbDrive::Shown));
+            app.set_drive(Place::UsbDrive, Some(Drive::Shown));
             app.state.backup_to = Place::UsbDrive;
+        }),
+        ("45-backup-dark-card", Screen::Backup, true, &|app| {
+            app.set_drive(Place::SdCard, Some(Drive::Shown));
+            app.state.backup_to = Place::SdCard;
         }),
         ("46-restore-light-none", Screen::Restore, false, &|_| {}),
         ("47-restore-light", Screen::Restore, false, &|app| app.set_backups(backups.clone())),
@@ -793,11 +806,11 @@ fn main() -> Result<()> {
         }),
         ("179-file-info-dark-image", Screen::FileInfo, true, &|app| in_download(app, "skyward-recovery-p3q.img")),
         ("180-install-opened-light-checking", Screen::Installing, false, &|app| {
-            app.state.source = Source::Opened { drive: false };
+            app.state.source = Source::Opened { place: None };
             app.state.install = Install::Checking { size: 7_014_220_000, stage: None };
         }),
         ("181-install-opened-dark-usb", Screen::Installing, true, &|app| {
-            app.state.source = Source::Opened { drive: true };
+            app.state.source = Source::Opened { place: Some(Place::UsbDrive) };
             app.state.install = Install::Checking { size: 104_857_600, stage: None };
         }),
         ("190-skyward-update-light-offline", Screen::SkywardUpdate, false, &|app| {

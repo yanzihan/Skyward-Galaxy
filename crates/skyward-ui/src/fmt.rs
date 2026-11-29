@@ -1021,13 +1021,18 @@ pub fn failure(l: Lang, f: &Failure, source: Source) -> (String, Option<String>)
                     "讀取更新檔失敗，請檢查傳輸線連接後重新傳送。",
                     "Couldn't read the package. Check the cable, then send it again.",
                 ]),
-                (Trouble::Transfer, Source::File(Place::Storage) | Source::Opened { drive: false } | Source::Asked { .. }) => {
+                (Trouble::Transfer, Source::File(Place::Storage) | Source::Opened { place: None | Some(Place::Storage) } | Source::Asked { .. }) => {
                     said(["读取更新包失败。", "讀取更新檔失敗。", "Couldn't read the package."])
                 }
-                (Trouble::Transfer, Source::File(Place::UsbDrive) | Source::Opened { drive: true }) => said([
+                (Trouble::Transfer, Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) }) => said([
                     "读取更新包失败，请检查 U 盘连接后重试。",
                     "讀取更新檔失敗，請檢查 USB 隨身碟連接後重試。",
                     "Couldn't read the package. Check the USB drive, then try again.",
+                ]),
+                (Trouble::Transfer, Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) }) => said([
+                    "读取更新包失败，请检查 SD 卡后重试。",
+                    "讀取更新檔失敗，請檢查 SD 卡後重試。",
+                    "Couldn't read the package. Check the SD card, then try again.",
                 ]),
                 (Trouble::Write, _) => said(["写入分区失败。", "寫入分割區失敗。", "Couldn't write a partition."]),
                 (Trouble::Verify, _) => said(["分区校验失败。", "分割區驗證失敗。", "A partition didn't verify."]),
@@ -1045,8 +1050,12 @@ pub fn failure(l: Lang, f: &Failure, source: Source) -> (String, Option<String>)
             None,
         ),
         Failure::Unreadable(why) => match source {
-            Source::File(Place::UsbDrive) | Source::Opened { drive: true } => (
+            Source::File(Place::UsbDrive) | Source::Opened { place: Some(Place::UsbDrive) } => (
                 said(["读取文件失败，请检查 U 盘连接后重试。", "讀取檔案失敗，請檢查 USB 隨身碟連接後重試。", "Couldn't read the file. Check the USB drive, then try again."]),
+                Some(why.clone()),
+            ),
+            Source::File(Place::SdCard) | Source::Opened { place: Some(Place::SdCard) } => (
+                said(["读取文件失败，请检查 SD 卡后重试。", "讀取檔案失敗，請檢查 SD 卡後重試。", "Couldn't read the file. Check the SD card, then try again."]),
                 Some(why.clone()),
             ),
             _ => (said(["读取文件失败。", "讀取檔案失敗。", "Couldn't read the file."]), Some(why.clone())),

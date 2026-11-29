@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 pub mod area;
+pub mod disk;
 pub mod dm;
 pub mod erase;
 pub mod fsck;
@@ -11,6 +12,7 @@ pub mod fstab;
 pub mod loopdev;
 pub mod mount;
 pub mod probe;
+pub mod sdcard;
 pub mod tools;
 pub mod usb;
 
