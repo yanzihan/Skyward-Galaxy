@@ -853,9 +853,9 @@ pub fn install(cx: &Ctx) -> Frame {
     let mut out = hits(&methods.rows[methods.rows.len() - ways.len()..], &ways);
     // A full OTA package installs from here too.
     let what = l.pick([
-        "支持安装 A/B 完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。选择文件时仅列出文件夹以及 .zip、.img 文件。",
-        "支援安裝 A/B 完整更新檔和帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
-        "Installs A/B full OTA packages and flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. Choosing a file lists only folders and .zip and .img files.",
+        "支持安装完整更新包和带安装脚本的刷机包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分区镜像。选择文件时仅列出文件夹以及 .zip、.img 文件。",
+        "支援安裝完整更新檔和帶有安裝指令碼的刷機包，以及刷入 boot、init_boot、vendor_boot、recovery、dtbo、vbmeta 分割區映像檔。選擇檔案時僅列出資料夾以及 .zip、.img 檔案。",
+        "Installs full OTA packages and flashable zips with an install script, and flashes boot, init_boot, vendor_boot, recovery, dtbo and vbmeta partition images. Choosing a file lists only folders and .zip and .img files.",
     ]);
     let y = widgets::footnote(&mut c, t, f, methods.bottom, what);
     let y = widgets::section(&mut c, t, f, y, l.pick(["选项", "選項", "Options"]));

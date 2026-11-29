@@ -859,21 +859,21 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize
     match r {
         Refusal::Unknown => tr!(
             l,
-            "无法识别该文件，请{give} A/B 完整更新包、刷机包或分区镜像。",
-            "無法辨識這個檔案，請{give} A/B 完整更新檔、刷機包或分割區映像檔。",
-            "This file isn't recognized. {give} an A/B full OTA package, a flashable zip or a partition image."
+            "无法识别该文件，请{give}完整更新包、刷机包或分区镜像。",
+            "無法辨識這個檔案，請{give}完整更新檔、刷機包或分割區映像檔。",
+            "This file isn't recognized. {give} a full OTA package, a flashable zip or a partition image."
         ),
         Refusal::Image => tr!(
             l,
-            "无法安装分区镜像，请{give} A/B 完整更新包或刷机包。",
-            "無法安裝分割區映像檔，請{give} A/B 完整更新檔或刷機包。",
-            "A partition image can't be installed this way. {give} an A/B full OTA package or a flashable zip."
+            "无法安装分区镜像，请{give}完整更新包或刷机包。",
+            "無法安裝分割區映像檔，請{give}完整更新檔或刷機包。",
+            "A partition image can't be installed this way. {give} a full OTA package or a flashable zip."
         ),
         Refusal::SuperForAb(name) => tr!(
             l,
-            "这个 super 镜像里的分区名为 {name}，是给 A/B 机型的；本机只有一个槽位，分区名不带后缀。请用本机型的 super 镜像。",
-            "這個 super 映像檔裡的分割區名為 {name}，是給 A/B 機型的；本機只有一個槽位，分割區名不帶後綴。請用本機型的 super 映像檔。",
-            "This super image names a partition {name}, which is how an A/B phone names it; this phone has one slot and bare names. Use a super image made for this phone."
+            "这个 super 镜像里的分区名 {name} 带后缀；本机的分区名不带后缀。请用本机型的 super 镜像。",
+            "這個 super 映像檔裡的分割區名 {name} 帶後綴；本機的分割區名不帶後綴。請用本機型的 super 映像檔。",
+            "This super image names a partition {name} with a suffix; this phone names partitions without one. Use a super image made for this phone."
         ),
         Refusal::SizeMismatch { image, partition } => tr!(
             l,
@@ -883,15 +883,15 @@ pub fn refusal(l: Lang, r: &Refusal, codename: &str, source: Source, zone: usize
         ),
         Refusal::NotAb(kind) if kind.is_empty() => tr!(
             l,
-            "该更新包未注明类型，请{give} A/B 完整更新包。",
-            "這個更新檔未註明類型，請{give} A/B 完整更新檔。",
-            "This package doesn't say its type. {give} an A/B full OTA package."
+            "该更新包未注明类型，请{give}完整更新包。",
+            "這個更新檔未註明類型，請{give}完整更新檔。",
+            "This package doesn't say its type. {give} a full OTA package."
         ),
         Refusal::NotAb(kind) => tr!(
             l,
-            "该更新包的类型为 {kind}，请{give} A/B 完整更新包。",
-            "這個更新檔的類型為 {kind}，請{give} A/B 完整更新檔。",
-            "This package's type is {kind}. {give} an A/B full OTA package."
+            "该更新包的类型为 {kind}，请{give}完整更新包。",
+            "這個更新檔的類型為 {kind}，請{give}完整更新檔。",
+            "This package's type is {kind}. {give} a full OTA package."
         ),
         Refusal::OtherDevice(devices) => tr!(
             l,
@@ -1596,10 +1596,10 @@ mod tests {
     #[test]
     fn a_file_chosen_is_answered_with_choosing_another() {
         let file = Source::File(Place::Storage);
-        assert_eq!(refusal(HANS, &Refusal::Unknown, "p3q", file, 0), "无法识别该文件，请选择 A/B 完整更新包、刷机包或分区镜像。");
+        assert_eq!(refusal(HANS, &Refusal::Unknown, "p3q", file, 0), "无法识别该文件，请选择完整更新包、刷机包或分区镜像。");
         assert_eq!(
             refusal(Lang::En, &Refusal::Unknown, "p3q", file, 0),
-            "This file isn't recognized. Choose an A/B full OTA package, a flashable zip or a partition image."
+            "This file isn't recognized. Choose a full OTA package, a flashable zip or a partition image."
         );
         assert_eq!(refusal(HANS, &Refusal::Incremental, "p3q", file, 0), "无法安装增量更新包，请选择完整更新包。");
         assert_eq!(failure(HANS, &Failure::Engine(26), file).0, "更新包签名验证失败，请选择官方更新包。");
