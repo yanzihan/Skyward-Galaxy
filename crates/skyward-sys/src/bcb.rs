@@ -288,6 +288,29 @@ pub fn read(misc: &Path) -> Result<Bcb> {
     Bcb::parse(&raw)
 }
 
+/// The marker Samsung's bootloader keeps in `param` for a recovery started
+/// with the keys: while it is there, every start goes to the recovery.
+const RECOVERY_WITH_KEY: &[u8] = b"[BootChecker]RebootRecoveryWithKey";
+
+/// The `param` partition the bootloader keeps its markers in.
+pub fn param() -> PathBuf {
+    Path::new(skyward_block::BY_NAME).join("param")
+}
+
+/// Take away the bootloader's marker for a recovery started with the keys,
+/// so the next start follows the reboot asked for instead of going back to
+/// the recovery. A phone that keeps no such marker is left as it is.
+pub fn forget_recovery_with_key(param: &Path) -> Result<()> {
+    let f = OpenOptions::new().read(true).write(true).open(param).with_context(|| format!("open {}", param.display()))?;
+    let mut raw = vec![0u8; 10 << 20];
+    let len = f.metadata().with_context(|| format!("look at {}", param.display()))?.len().min(raw.len() as u64) as usize;
+    raw.truncate(len);
+    f.read_exact_at(&mut raw, 0).with_context(|| format!("read {}", param.display()))?;
+    let Some(at) = raw.windows(RECOVERY_WITH_KEY.len()).position(|w| w == RECOVERY_WITH_KEY) else { return Ok(()) };
+    f.write_all_at(&[0u8; RECOVERY_WITH_KEY.len()], at as u64).with_context(|| format!("write {}", param.display()))?;
+    f.sync_all().with_context(|| format!("sync {}", param.display()))
+}
+
 /// Zero the bootloader message so the next boot follows its reboot reason
 /// instead of a pending command.
 pub fn clear(misc: &Path) -> Result<()> {

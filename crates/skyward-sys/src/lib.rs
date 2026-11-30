@@ -180,7 +180,27 @@ pub fn power(target: Power) -> Result<()> {
     // rolls back to its last checkpoint, as one the phone's own init ends
     // picks the writes up with a sync of its own.
     unsafe { libc::sync() };
-    set_prop("sys.powerctl", target.command())
+    match target {
+        // A restart asked of init carries an empty reason, and this
+        // bootloader takes a restart with no reason for the recovery's; the
+        // plain call the system's own reboot makes starts the system. The
+        // bootloader message is cleared first, so a phone switched on from
+        // its cable after a power-off starts the system too.
+        Power::System | Power::Off => {
+            bcb::clear(&bcb::misc())?;
+            bcb::forget_recovery_with_key(&bcb::param()).ok();
+            const MAGIC1: libc::c_ulong = 0xfee1_dead;
+            const MAGIC2: libc::c_ulong = 672_274_793;
+            const RESTART: libc::c_ulong = 0x0123_4567;
+            const POWER_OFF: libc::c_ulong = 0x4321_fedc;
+            let cmd = if target == Power::System { RESTART } else { POWER_OFF };
+            if unsafe { libc::syscall(libc::SYS_reboot, MAGIC1, MAGIC2, cmd, std::ptr::null::<u8>()) } != 0 {
+                return Err(std::io::Error::last_os_error()).context("end the phone and start it again");
+            }
+            Ok(())
+        }
+        _ => set_prop("sys.powerctl", target.command()),
+    }
 }
 
 /// The folder the recovery service keeps what it makes for itself in, for
